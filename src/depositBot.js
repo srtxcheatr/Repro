@@ -130,7 +130,7 @@ export async function createDepositLink(uid) {
 
 // ---- helpers ---------------------------------------------------------------------
 const LONG = '_'.repeat(25);
-const nrp = (n) => `NRP ${Number(n || 0).toLocaleString('en-US')}`;
+const nrp = (n) => `💎 ${Number(n || 0).toLocaleString('en-US')}`;
 const sessions = () => db().collection('tgDepositSessions');
 const hits = new Map();
 function allow(id, max, windowMs) {

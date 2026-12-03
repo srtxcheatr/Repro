@@ -54,15 +54,15 @@ export function checkLoadLimits({ amount, userLoadedToday = 0, dayLoadedToday = 
 // src by SRT X CHEATS. Copy right SRT X CHEATS
 
   if (amount > limits.perLoad) {
-    return { ok: false, error: `Limit per load is NRP ${fmt(limits.perLoad)}. Ask the owner for larger amounts.` };
+    return { ok: false, error: `Limit per load is 💎 ${fmt(limits.perLoad)}. Ask the owner for larger amounts.` };
   }
   if (amount > userLeft) {
     // src by SRT X CHEATS. Copy right SRT X CHEATS
     return {
       ok: false,
       error: userLeft === 0
-        ? `This user already got the daily maximum (NRP ${fmt(limits.perUserDay)}). Try again tomorrow or ask the owner.`
-        : `Only NRP ${fmt(userLeft)} left for this user today (limit NRP ${fmt(limits.perUserDay)} per user per day).`,
+        ? `This user already got the daily maximum (💎 ${fmt(limits.perUserDay)}). Try again tomorrow or ask the owner.`
+        : `Only 💎 ${fmt(userLeft)} left for this user today (limit 💎 ${fmt(limits.perUserDay)} per user per day).`,
     // src by SRT X CHEATS. Copy right SRT X CHEATS
     };
   }
@@ -71,8 +71,8 @@ export function checkLoadLimits({ amount, userLoadedToday = 0, dayLoadedToday = 
       ok: false,
       // src by SRT X CHEATS. Copy right SRT X CHEATS
       error: dayLeft === 0
-        ? `Team daily limit reached (NRP ${fmt(limits.perDay)}). Try again tomorrow or ask the owner.`
-        : `Only NRP ${fmt(dayLeft)} left in today's team limit (NRP ${fmt(limits.perDay)} per day).`,
+        ? `Team daily limit reached (💎 ${fmt(limits.perDay)}). Try again tomorrow or ask the owner.`
+        : `Only 💎 ${fmt(dayLeft)} left in today's team limit (💎 ${fmt(limits.perDay)} per day).`,
     };
   }
   // src by SRT X CHEATS. Copy right SRT X CHEATS

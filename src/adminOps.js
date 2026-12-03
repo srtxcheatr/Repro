@@ -10,7 +10,7 @@ import { depositUpdate, roleChangeUpdate, proPublicState, ROLE_LABEL } from './p
 import { esc } from './telegram.js';
 
 export const MAX_BOT_LOAD = 100000;
-const nrp = (n) => `NRP ${Number(n || 0).toLocaleString('en-US')}`;
+const nrp = (n) => `💎 ${Number(n || 0).toLocaleString('en-US')}`;
 // src by SRT X CHEATS. Copy right SRT X CHEATS
 
 export async function findUser(identifier) {

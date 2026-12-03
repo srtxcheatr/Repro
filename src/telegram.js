@@ -183,7 +183,7 @@ export function telegramFormat(title,f={}) {
   // src by SRT X CHEATS. Copy right SRT X CHEATS
   lines.push(`📅 ${esc(formatNepaliDateTime(f.date))}`,`🆔 <code>${esc(f.uid||'—')}</code>`);
   if(f.balanceBefore!==undefined && f.balanceAfter!==undefined){
-    lines.push(`NRP :- ${esc(f.balanceBefore)} ➝ ${esc(f.balanceAfter)}`);
+    lines.push(`💎 :- ${esc(f.balanceBefore)} ➝ ${esc(f.balanceAfter)}`);
   }
   if(status)lines.push(`📊 Status: <b>${esc(status.charAt(0).toUpperCase()+status.slice(1))}</b>`);
   // src by SRT X CHEATS. Copy right SRT X CHEATS

@@ -6,6 +6,7 @@ import { makeBan } from './ban.js';
 // src by SRT X CHEATS. Copy right SRT X CHEATS
 import { invalidateUserDoc } from './userCache.js';
 import { depositUpdate } from './proTier.js';
+import { depositQuote, fmtDiamonds, fmtRs } from './diamonds.js';
 
 export const QR_MIN_AMOUNT = 100;
 export const QR_MAX_AMOUNT = 100000;
@@ -98,7 +99,7 @@ export async function registerTopupWebhook() {
 }
 
 // src by SRT X CHEATS. Copy right SRT X CHEATS
-const nrp = (n) => `NRP ${Number(n || 0).toLocaleString('en-US')}`;
+const nrp = (n) => fmtDiamonds(n);   // balances are diamonds now (1 NRP = 1 diamond)
 const LINE = '------------------------------------------';
 const THIN = '---------------------';
 
@@ -112,7 +113,8 @@ export function buildRequestText(p, footer = '') {
     // src by SRT X CHEATS. Copy right SRT X CHEATS
     `<b>AVAILABLE BALANCE</b> - ${esc(nrp(p.balance))}`,
     LINE,
-    `<b>REQUEST BALANCE</b> - <b>${esc(nrp(p.amount))}</b>`,
+    `<b>PAID (Rs)</b> - <b>${esc(fmtRs(p.amount))}</b>`,
+    `<b>REQUEST BALANCE</b> - <b>${esc(nrp(p.diamonds ?? p.amount))}</b>`,
     THIN,
     `<b>TX CODE</b> - <code>${esc(p.txCode)}</code>`,
     // src by SRT X CHEATS. Copy right SRT X CHEATS
@@ -224,14 +226,15 @@ export async function resolveRequest(reqId, decision, by = 'telegram') {
     if (decision === 'load') {
       const before = Number(d.balance || 0);
       // src by SRT X CHEATS. Copy right SRT X CHEATS
-      const after = before + Number(r.amount || 0);
+      const credit = Number(r.diamonds ?? r.amount ?? 0);   // pro packages credit more/less diamonds than Rs paid
+      const after = before + credit;
       next[i] = { ...r, status: 'APPROVED', reviewedAt: now, reviewedBy: by };
       upd.balance = after;
       const pro = depositUpdate(d, r.amount, after, now);
       Object.assign(upd, pro.fields);
       // src by SRT X CHEATS. Copy right SRT X CHEATS
-      upd.adminLog = [...(d.adminLog || []), { delta: Number(r.amount), note: `QR top-up approved (txCode: ${r.txCode})`, resultingBalance: after, at: now }, ...pro.log];
-      result = { ok: true, decision, before, after, amount: Number(r.amount), txCode: r.txCode, proActivated: pro.activated };
+      upd.adminLog = [...(d.adminLog || []), { delta: credit, note: `QR top-up approved (txCode: ${r.txCode}${credit !== Number(r.amount) ? `, Rs ${r.amount} -> ${credit} diamonds` : ''})`, resultingBalance: after, at: now }, ...pro.log];
+      result = { ok: true, decision, before, after, amount: credit, paid: Number(r.amount), txCode: r.txCode, proActivated: pro.activated };
     } else {
       const sk = strikeFields(d, r.txCode, now);
       const { count, step } = sk;
@@ -277,7 +280,7 @@ async function autoRejectFake({ uid, email, amount, txCode, ip, source }) {
 // ---- shared by the website (/api/user/topup-qr) and the Telegram deposit bot --------------------
 // Creates a PENDING QR top-up for `uid`, then announces it to the admin bot with Load / Cancel buttons.
 // Returns { ok:true, reqId } or { ok:false, status, error }.
-export async function createQrTopup({ uid, email = '', amount, txCode, ip = '', source = 'website', extraIndex = {} }) {
+export async function createQrTopup({ uid, email = '', amount, diamonds, txCode, ip = '', source = 'website', extraIndex = {} }) {
   amount = Number(amount);
   if (!Number.isInteger(amount) || amount < QR_MIN_AMOUNT) return { ok: false, status: 400, error: `Minimum top-up is Rs ${QR_MIN_AMOUNT}` };
   if (amount > QR_MAX_AMOUNT) return { ok: false, status: 400, error: 'Amount is too large' };
@@ -292,12 +295,14 @@ export async function createQrTopup({ uid, email = '', amount, txCode, ip = '', 
   const idxRef = db().collection('topupQr').doc(reqId);
   const date = new Date().toISOString();
 
-  let profile;
+  let profile, quote;
   try {
     profile = await db().runTransaction(async (tx) => {
       const [u, used] = await Promise.all([tx.get(userRef), tx.get(txRef)]);
       if (used.exists) throw new Error('This transaction ID was already submitted');
       const d = u.exists ? u.data() : {};
+      quote = depositQuote(d.role || 'user', amount, diamonds);
+      if (!quote.ok) throw new Error(quote.error);
       const list = Array.isArray(d.topupRequests) ? d.topupRequests : [];
       const recentCut = Date.now() - QR_PENDING_WINDOW_MS;
       const recentPending = list.filter((t) => t.status === 'PENDING' && t.method === QR_METHOD && new Date(t.date).getTime() > recentCut);
@@ -306,10 +311,10 @@ export async function createQrTopup({ uid, email = '', amount, txCode, ip = '', 
         const mins = Math.max(1, Math.ceil((oldest + QR_PENDING_WINDOW_MS - Date.now()) / 60000));
         throw new Error(`You already have ${recentPending.length} top-ups waiting to be checked. You can send a new one in about ${mins} min.`);
       }
-      const entry = { date, amount, paymentAccount: 'QR (SRT X CHEATS)', method: QR_METHOD, txCode, status: 'PENDING', uid, email: email || d.email || '', reqId, ip, ...(source !== 'website' ? { source } : {}) };
+      const entry = { date, amount, diamonds: quote.diamonds, paymentAccount: 'QR (SRT X CHEATS)', method: QR_METHOD, txCode, status: 'PENDING', uid, email: email || d.email || '', reqId, ip, ...(source !== 'website' ? { source } : {}) };
       tx.set(userRef, { topupRequests: [...list, entry] }, { merge: true });
       tx.set(txRef, { uid, reqId, at: date });
-      tx.set(idxRef, { uid, txCode, amount, status: 'PENDING', createdAt: date, messages: [], ...(source !== 'website' ? { source } : {}), ...extraIndex });
+      tx.set(idxRef, { uid, txCode, amount, diamonds: quote.diamonds, status: 'PENDING', createdAt: date, messages: [], ...(source !== 'website' ? { source } : {}), ...extraIndex });
       return d;
     });
   } catch (e) {
@@ -320,7 +325,7 @@ export async function createQrTopup({ uid, email = '', amount, txCode, ip = '', 
   try {
     const messages = await sendRequestToBot(reqId, {
       name: profile.profileName || '', uid, email: profile.email || email, phone: profile.profilePhone || '',
-      balance: Number(profile.balance || 0), amount, txCode, date, ip,
+      balance: Number(profile.balance || 0), amount, diamonds: quote.diamonds, txCode, date, ip,
       footer: source === 'telegram' ? '<b>VIA</b> - Telegram deposit bot' : '',
     });
     if (messages.length) await idxRef.set({ messages }, { merge: true });

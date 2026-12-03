@@ -1,7 +1,7 @@
 // src by SRT X CHEATS. Copy right SRT X CHEATS
 import { telegramNotify, esc } from './telegram.js';
 
-const nrp = (n) => `NRP ${Number(n || 0).toLocaleString('en-US')}`;
+const nrp = (n) => `💎 ${Number(n || 0).toLocaleString('en-US')}`;
 
 // src by SRT X CHEATS. Copy right SRT X CHEATS
 function nepalTime(d = new Date()) {

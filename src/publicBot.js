@@ -55,7 +55,7 @@ export async function registerPublicWebhook() {
 }
 
 // ---- small helpers ------------------------------------------------------------
-const nrp = (n) => `NRP ${Number(n || 0).toLocaleString('en-US')}`;
+const nrp = (n) => `💎 ${Number(n || 0).toLocaleString('en-US')}`;
 const say = (chat_id, text, reply_markup) =>
   api('sendMessage', { chat_id, text, parse_mode: 'HTML', disable_web_page_preview: true, ...(reply_markup ? { reply_markup } : {}) });
 

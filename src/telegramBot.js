@@ -16,7 +16,7 @@ import { esc, telegramNotify, testNotify, notifyFailures, NOTIFY_PURPOSES, descr
 const TTL = 5 * 60_000;
 const sessions = new Map();
 const pending = new Map();
-const nrp = (n) => `NRP ${Number(n || 0).toLocaleString('en-US')}`;
+const nrp = (n) => `💎 ${Number(n || 0).toLocaleString('en-US')}`;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const MAX_LIST_MESSAGES = 40;
 
@@ -120,7 +120,7 @@ const contact = (r) => `✉️ ${esc(r.email || '—')} · 📱 ${esc(r.whatsapp
 async function reportBalances(chat) {
   try {
     const { total, rows, registered } = await userBalanceReport();
-    const header = `💰 <b>ALL USER BALANCE</b>\nTotal balance: <b>${esc(nrp(total))}</b>\nUsers holding balance: <b>${rows.length}</b> (of ${registered} registered)\nUsers with NRP 0 are not listed.`;
+    const header = `💰 <b>ALL USER BALANCE</b>\nTotal balance: <b>${esc(nrp(total))}</b>\nUsers holding balance: <b>${rows.length}</b> (of ${registered} registered)\nUsers with 💎 0 are not listed.`;
     if (!rows.length) return void (await say(chat, `${header}\n\nNo user has any balance right now.`));
     const blocks = rows.map((r, i) => `${i + 1}. <b>${esc(r.name)}</b> — <b>${esc(nrp(r.balance))}</b>\n   ${contact(r)} · ${esc(roleTag(r.role))}\n   🆔 <code>${esc(r.uid)}</code>`);
     await sayMany(chat, chunkBlocks(header, blocks), `…list cut after ${MAX_LIST_MESSAGES} messages (${rows.length} users). Use the admin panel for the rest.`);
@@ -198,9 +198,9 @@ async function identify(chat, key, idf) {
   if (st.cmd === 'addbalance' || st.cmd === 'cutbalance') {
     sessions.set(key, { ...st, step: 'amount', uid: u.uid, exp: Date.now() + TTL });
     const hint = st.cmd === 'addbalance'
-      ? `\nℹ️ A single deposit of NRP ${RESELLER_MIN_DEPOSIT}+ unlocks RESELLER; NRP ${PRO_MIN_DEPOSIT}+ (with ${PRO_MIN_KEYS}+ keys bought) unlocks PRO RESELLER.` : '';
+      ? `\nℹ️ A single deposit of Rs ${RESELLER_MIN_DEPOSIT}+ unlocks RESELLER; Rs ${PRO_MIN_DEPOSIT}+ (with ${PRO_MIN_KEYS}+ keys bought) unlocks PRO RESELLER.` : '';
     return void (await say(chat,
-      `${head(u)}\n💰 Balance: <b>${esc(nrp(u.data.balance))}</b>${hint}\n\nSend amount to ${st.cmd === 'addbalance' ? 'add' : 'cut'} (NRP) 💵`));
+      `${head(u)}\n💰 Balance: <b>${esc(nrp(u.data.balance))}</b>${hint}\n\nSend amount to ${st.cmd === 'addbalance' ? 'add' : 'cut'} (diamonds) 💵`));
   }
 
   sessions.delete(key);
@@ -239,7 +239,7 @@ async function identify(chat, key, idf) {
     if (!list.length) return void (await say(chat, `${head(u)}\nNo purchases on this account.`));
     pending.set(tok, { kind: 'annul', uid: u.uid, list: list.map((p) => ({ index: p.index, at: p.at })), exp: Date.now() + TTL });
     const rows = list.map((p) => [{
-      text: `${String(p.at || '').slice(0, 10)} · ${p.name || p.sku || '?'} ${p.duration || ''} · NRP ${p.price}`.slice(0, 60),
+      text: `${String(p.at || '').slice(0, 10)} · ${p.name || p.sku || '?'} ${p.duration || ''} · 💎 ${p.price}`.slice(0, 60),
       callback_data: `an:${p.index}:${tok}`,
     }]);
     rows.push([{ text: 'Cancel', style: 'danger', callback_data: `an:N:${tok}` }]);
