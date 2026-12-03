@@ -1,4 +1,5 @@
 // src by SRT X CHEATS. Copy right SRT X CHEATS
+import { payCashback } from '../src/referral.js';
 import express from 'express';
 import admin from 'firebase-admin';
 import { asyncHandler } from '../src/asyncHandler.js';
@@ -526,7 +527,7 @@ router.post('/launch', rateLimit({ windowMs: 60_000, max: 6, name: 'glory-launch
       return res.status(402).json({
         success: false, code: 'INSUFFICIENT_BALANCE',
         // src by SRT X CHEATS. Copy right SRT X CHEATS
-        error: `You need NRP ${price} to launch this group. Please top up first.`,
+        error: `You need 💎 ${price} to launch this group. Please top up first.`,
         balance: charged.balance, required: price,
       });
     }
@@ -581,8 +582,8 @@ router.post('/launch', rateLimit({ windowMs: 60_000, max: 6, name: 'glory-launch
       if (e instanceof GloryError && e.timeout) {
         // src by SRT X CHEATS. Copy right SRT X CHEATS
         keepSlot = true;
-        telegramNotify(`⚠️ <b>Glory launch TIMEOUT</b>\nUser: <code>${esc(req.uid)}</code>\nClan: ${esc(clanId)} · ${esc(region.id)}\nCharged NRP ${price} — check ffglory.pro and refund if no group exists.`);
-        return res.status(504).json({ success: false, error: 'The service took too long. Your NRP was held — contact support if no group appears shortly.' });
+        telegramNotify(`⚠️ <b>Glory launch TIMEOUT</b>\nUser: <code>${esc(req.uid)}</code>\nClan: ${esc(clanId)} · ${esc(region.id)}\nCharged 💎 ${price} — check ffglory.pro and refund if no group exists.`);
+        return res.status(504).json({ success: false, error: 'The service took too long. Your diamonds were held — contact support if no group appears shortly.' });
       }
       await refund();
       // src by SRT X CHEATS. Copy right SRT X CHEATS
@@ -607,7 +608,8 @@ router.post('/launch', rateLimit({ windowMs: 60_000, max: 6, name: 'glory-launch
       telegramNotify(`🚨 <b>Glory group launched but NOT saved</b>\nGroup: <code>${esc(out.group_id)}</code>\nUser: <code>${esc(req.uid)}</code>`);
     }
 
-    telegramNotify(`🤖 <b>Glory launched</b>\n${esc(charged.label)}\nClan: ${esc(clanId)} · ${esc(region.id)} (${esc(role)})\nNRP ${price} → balance ${charged.newBalance}`);
+    telegramNotify(`🤖 <b>Glory launched</b>\n${esc(charged.label)}\nClan: ${esc(clanId)} · ${esc(region.id)} (${esc(role)})\n💎 ${price} → balance ${charged.newBalance}`);
+    payCashback(req.uid, price, 'Glory bot');
     res.json({ success: true, groupId: out.group_id, newBalance: charged.newBalance, group: record });
   // src by SRT X CHEATS. Copy right SRT X CHEATS
   } finally {
@@ -746,7 +748,7 @@ router.post('/refund', rateLimit({ windowMs: 60_000, max: 6, name: 'glory-refund
       if (!(e instanceof GloryError)) throw e;
       const msg = e.upstream || e.message;
       if (e.timeout) {
-        telegramNotify(`⚠️ <b>Glory refund TIMEOUT</b>\nUser: <code>${esc(req.uid)}</code>\nGroup: <code>${esc(groupId)}</code>\nNRP ${price} — NOT refunded to the user. Check ffglory.pro.`);
+        telegramNotify(`⚠️ <b>Glory refund TIMEOUT</b>\nUser: <code>${esc(req.uid)}</code>\nGroup: <code>${esc(groupId)}</code>\n💎 ${price} — NOT refunded to the user. Check ffglory.pro.`);
         // src by SRT X CHEATS. Copy right SRT X CHEATS
         return res.status(504).json({ success: false, error: 'FF Glory took too long to answer. No refund was made — please try again in a minute.' });
       }
@@ -778,7 +780,7 @@ router.post('/refund', rateLimit({ windowMs: 60_000, max: 6, name: 'glory-refund
     if (newBalance === null) {
       console.error('[glory] refund credit failed', groupId, lastErr);
       // src by SRT X CHEATS. Copy right SRT X CHEATS
-      telegramNotify(`🚨 <b>Glory refund: ffglory.pro REFUNDED but user NOT credited</b>\nUser: <code>${esc(req.uid)}</code>\nGroup: <code>${esc(groupId)}</code>\nCredit NRP ${price} manually!`);
+      telegramNotify(`🚨 <b>Glory refund: ffglory.pro REFUNDED but user NOT credited</b>\nUser: <code>${esc(req.uid)}</code>\nGroup: <code>${esc(groupId)}</code>\nCredit 💎 ${price} manually!`);
       return res.status(500).json({ success: false, error: 'Your refund was approved but could not be added to your balance yet. Support has been notified — you will be credited.' });
     }
 
@@ -786,7 +788,7 @@ router.post('/refund', rateLimit({ windowMs: 60_000, max: 6, name: 'glory-refund
     // src by SRT X CHEATS. Copy right SRT X CHEATS
     detailsCache.delete(groupId);
     await returnSlot();
-    telegramNotify(`💸 <b>Glory refunded</b>\nUser: <code>${esc(req.uid)}</code>\nGroup: <code>${esc(groupId)}</code>\nNRP ${price} → balance ${newBalance}`);
+    telegramNotify(`💸 <b>Glory refunded</b>\nUser: <code>${esc(req.uid)}</code>\nGroup: <code>${esc(groupId)}</code>\n💎 ${price} → balance ${newBalance}`);
     res.json({ success: true, refunded: price, newBalance, groupId });
   } finally {
     // src by SRT X CHEATS. Copy right SRT X CHEATS

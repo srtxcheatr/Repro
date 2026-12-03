@@ -150,8 +150,8 @@ router.post('/load-balance', asyncHandler(async (req, res) => {
     // src by SRT X CHEATS. Copy right SRT X CHEATS
     uid, email: result.email, amount, before: result.before, after: result.after, note,
     extraLines: [
-      `📅 Loaded to this user today: NRP ${Number(result.userLoadedToday).toLocaleString('en-US')}`,
-      `👥 Team total today: NRP ${Number(result.dayLoadedToday).toLocaleString('en-US')}`,
+      `📅 Loaded to this user today: 💎 ${Number(result.userLoadedToday).toLocaleString('en-US')}`,
+      `👥 Team total today: 💎 ${Number(result.dayLoadedToday).toLocaleString('en-US')}`,
     ],
   // src by SRT X CHEATS. Copy right SRT X CHEATS
   });

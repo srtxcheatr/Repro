@@ -1,6 +1,7 @@
 // src by SRT X CHEATS. Copy right SRT X CHEATS
 // "Shop project" product: buyer pays from store balance, gets the source code (protected download),
 // then fills the registration form that is sent to the owner on Telegram.
+import { payCashback } from '../src/referral.js';
 import express from 'express';
 import crypto from 'crypto';
 import fs from 'fs';
@@ -97,6 +98,8 @@ router.post('/buy', asyncHandler(async (req, res) => {
     });
 
     try { invalidateUserDoc(req.uid); leaderboardCache.invalidate(); } catch (e) { console.error('[shopsrc] cache invalidate failed', e?.message || e); }
+
+    payCashback(req.uid, out.price, product.name);
 
     notifyShop(telegramFormat('Shop project purchased', {
       username: out.u.profileName || req.email, email: out.u.email || req.email, phone: out.u.profilePhone || '',

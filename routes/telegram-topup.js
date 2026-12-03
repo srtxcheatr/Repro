@@ -36,9 +36,9 @@ async function onQrCallback(cb, m) {
   let footer;
   // src by SRT X CHEATS. Copy right SRT X CHEATS
   if (decision === 'load') {
-    footer = `✅ <b>LOADED</b> by ${esc(who)}\nNRP ${r.before} ➝ <b>NRP ${r.after}</b>`;
+    footer = `✅ <b>LOADED</b> by ${esc(who)}\n💎 ${r.before} ➝ <b>💎 ${r.after}</b>`;
     if (r.proActivated) footer += '\n💎 <b>PRO RESELLER ACTIVATED</b> (single deposit + keys requirement reached)';
-    await answerCallback(cb.id, `Loaded NRP ${r.amount}`);
+    await answerCallback(cb.id, `Loaded 💎 ${r.amount}`);
   } else {
     // src by SRT X CHEATS. Copy right SRT X CHEATS
     const step = strikeStep(r.count);
@@ -55,7 +55,7 @@ async function onQrCallback(cb, m) {
   const tgChat = r.base?.tgChatId;
   if (tgChat) {
     await notifyDepositUser(tgChat, decision === 'load'
-      ? `✅ <b>Balance loaded</b>\nNRP ${r.amount} was added.\nNew balance: <b>NRP ${r.after}</b>`
+      ? `✅ <b>Balance loaded</b>\n💎 ${r.amount} was added.\nNew balance: <b>💎 ${r.after}</b>`
       : '❌ <b>Deposit cancelled</b>\nWe could not verify your payment. Please contact support if you already paid.');
   }
 }

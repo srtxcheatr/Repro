@@ -1,4 +1,5 @@
 // src by SRT X CHEATS. Copy right SRT X CHEATS
+import { payCashback } from '../src/referral.js';
 import express from 'express';
 import crypto from 'crypto';
 import admin from 'firebase-admin';
@@ -300,6 +301,8 @@ async function runCheckoutJob(jobId, uid, email, sku, buyerName, buyerWa, androi
     // The key is already paid for and saved at this point - a cache hiccup must never turn
     // a successful purchase into "Purchase rejected" or skip the success alert below.
     try { if (product.stockMode) adjustCustomStock(sku, -1); invalidateUserDoc(uid); leaderboardCache.invalidate(); } catch (e) { console.error('[purchase] cache invalidate failed', e?.message || e); }
+
+    payCashback(uid, realPrice, product.name);   // 5% to the referrer (fire and forget, never blocks the key)
 
     setJob(jobId, { percent: 100, label: 'Delivered!', done: true, success: true, key: result.key, newBalance: result.newBalance, entry: result.entry });
 // src by SRT X CHEATS. Copy right SRT X CHEATS

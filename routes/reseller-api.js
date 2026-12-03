@@ -216,7 +216,7 @@ async function processBuy(auth, body) {
     }
     if (insufficient) {
       // src by SRT X CHEATS. Copy right SRT X CHEATS
-      return fail(402, 'INSUFFICIENT_BALANCE', `Not enough balance. This order costs NRP ${total}.`,
+      return fail(402, 'INSUFFICIENT_BALANCE', `Not enough balance. This order costs 💎 ${total}.`,
         { balance: round2(insufficient.balance), required: total });
     }
 
@@ -253,7 +253,7 @@ async function processBuy(auth, body) {
         // src by SRT X CHEATS. Copy right SRT X CHEATS
         `🚨 <b>API ORDER SETTLEMENT FAILED — needs manual check</b>\n` +
         `Order: <code>${esc(orderId)}</code>\nUID: <code>${esc(uid)}</code>\n` +
-        `Debited: NRP ${total} · delivered ${delivered}/${quantity} · refund owed: NRP ${refund}`, 'reseller');
+        `Debited: 💎 ${total} · delivered ${delivered}/${quantity} · refund owed: 💎 ${refund}`, 'reseller');
     }
 
     // src by SRT X CHEATS. Copy right SRT X CHEATS
@@ -320,8 +320,8 @@ function notifyOrder({ auth, order, finished, total, balanceBefore }) {
     `✉️ ${esc(auth.user.email || '—')}`,
     `📦 ${esc(order.productRow)} · ${esc(order.durationLabel)} (pid ${esc(order.pid)})`,
     // src by SRT X CHEATS. Copy right SRT X CHEATS
-    `🔢 ${finished.delivered}/${order.quantity} delivered · charged NRP ${finished.charged}` + (finished.refunded ? ` · refunded NRP ${finished.refunded}` : ''),
-    `NRP :- ${esc(balanceBefore)} ➝ ${esc(finished.balanceAfter)}`,
+    `🔢 ${finished.delivered}/${order.quantity} delivered · charged 💎 ${finished.charged}` + (finished.refunded ? ` · refunded 💎 ${finished.refunded}` : ''),
+    `💎 :- ${esc(balanceBefore)} ➝ ${esc(finished.balanceAfter)}`,
     `🆔 <code>${esc(auth.uid)}</code> · <code>${esc(order.orderId)}</code>`,
   ];
   if (order.quantity <= 5 && finished.keys.length) lines.push(...finished.keys.map((k) => `🔑 <code>${esc(k)}</code>`));

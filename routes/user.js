@@ -23,6 +23,8 @@ import { isResellerTier, proPublicState, RESELLER_MIN_DEPOSIT, PRO_MIN_DEPOSIT, 
 // src by SRT X CHEATS. Copy right SRT X CHEATS
 import { createQrTopup, validateTxCode } from '../src/topupQr.js';
 import { depositBotConfigured, createDepositLink } from '../src/depositBot.js';
+import { attachReferral } from '../src/referral.js';
+import { PRO_PACKAGES } from '../src/diamonds.js';
 
 // src by SRT X CHEATS. Copy right SRT X CHEATS
 const router = express.Router();
@@ -47,6 +49,7 @@ const DEFAULTS = (email) => ({
   purchaseHistory: [],
   totalKeysBought: 0,
   totalSpent: 0,
+  createdAt: new Date().toISOString(),
 });
 // src by SRT X CHEATS. Copy right SRT X CHEATS
 
@@ -64,6 +67,7 @@ router.post('/init', asyncHandler(async (req, res) => {
   const userRef = db().collection('users').doc(req.uid);
   const snap = await userRef.get();
   const isNewUser = !snap.exists;
+  let refResult = { ok: false };
 
   if (isNewUser) {
     // src by SRT X CHEATS. Copy right SRT X CHEATS
@@ -74,6 +78,7 @@ router.post('/init', asyncHandler(async (req, res) => {
     if (tiktokUser) data.tiktokUser = tiktokUser;
     // src by SRT X CHEATS. Copy right SRT X CHEATS
     await userRef.set(data, { merge: true });
+    refResult = await attachReferral(req.uid, req.body?.refCode);
   } else {
     const patch = {};
     const cur = snap.data();
@@ -84,10 +89,14 @@ router.post('/init', asyncHandler(async (req, res) => {
     if (tiktokName && !cur.tiktokName) patch.tiktokName = tiktokName;
     if (tiktokUser && !cur.tiktokUser) patch.tiktokUser = tiktokUser;
     if (Object.keys(patch).length) await userRef.set(patch, { merge: true });
+    // a doc that /balance created a moment before /init, still completely empty, may still join a referrer
+    const fresh = req.body?.refCode && !cur.referredBy && !cur.referredByFormer && (cur.role || 'user') === 'user'
+      && !Number(cur.balance) && !Number(cur.totalKeysBought) && !(cur.topupRequests || []).length && !cur.profileName;
+    if (fresh) refResult = await attachReferral(req.uid, req.body.refCode);
   // src by SRT X CHEATS. Copy right SRT X CHEATS
   }
   invalidateUserDoc(req.uid, { history: false });
-  res.json({ success: true, isNewUser });
+  res.json({ success: true, isNewUser, referred: !!refResult.ok });
 }));
 
 // src by SRT X CHEATS. Copy right SRT X CHEATS
@@ -142,6 +151,9 @@ router.get('/balance', asyncHandler(async (req, res) => {
     email: data.email || req.email,
     role: data.role || 'user',
     proReseller: proPublicState(data),
+    referred: !!data.referredBy,                       // referred accounts do not see the reseller / pro unlock cards
+    refCode: isResellerTier(data.role) ? (data.refCode || '') : '',
+    depositPackages: (data.role === 'pro_reseller') ? PRO_PACKAGES : null,   // pro sees the diamond packages, others the old free-amount list
     totalKeysBought: Number(data.totalKeysBought || 0),
     totalSpent: Number(data.totalSpent || 0),
     // src by SRT X CHEATS. Copy right SRT X CHEATS
@@ -149,7 +161,7 @@ router.get('/balance', asyncHandler(async (req, res) => {
     qrApproved: (() => {
       const ok = (data.topupRequests || []).filter((t) => t.method === 'QR' && t.status === 'APPROVED');
       const t = ok[ok.length - 1];
-      return t ? { reqId: t.reqId, amount: Number(t.amount || 0), at: t.reviewedAt || t.date } : null;
+      return t ? { reqId: t.reqId, amount: Number(t.diamonds ?? t.amount ?? 0), at: t.reviewedAt || t.date } : null;
     // src by SRT X CHEATS. Copy right SRT X CHEATS
     })(),
     fakePayment: data.fakePayment && data.fakePayment.count
@@ -334,7 +346,7 @@ router.post('/topup', asyncHandler(async (req,res)=>{
 
 // src by SRT X CHEATS. Copy right SRT X CHEATS
 router.post('/topup-qr', rateLimit({ windowMs: 10 * 60_000, max: 8, name: 'topup-qr' }), asyncHandler(async (req, res) => {
-  const r = await createQrTopup({ uid: req.uid, email: req.email, amount: req.body?.amount, txCode: req.body?.txCode, ip: req.ip || '', source: 'website' });
+  const r = await createQrTopup({ uid: req.uid, email: req.email, amount: req.body?.amount, diamonds: req.body?.diamonds, txCode: req.body?.txCode, ip: req.ip || '', source: 'website' });
   if (!r.ok) return res.status(r.status).json({ success: false, error: r.error });
   res.json({ success: true, reqId: r.reqId, status: r.status });
 }));
@@ -352,7 +364,7 @@ router.get('/topup-history', asyncHandler(async (req, res) => {
   const snap = await getUserDoc(req.uid);
   const list = snap.exists ? (snap.data.topupRequests || []) : [];
   const payments = [...list].reverse().slice(0, 200).map((t) => ({
-    date: t.date || '', amount: Number(t.amount || 0), method: t.method || 'OTHER',
+    date: t.date || '', amount: Number(t.amount || 0), diamonds: Number(t.diamonds ?? t.amount ?? 0), method: t.method || 'OTHER',
     // src by SRT X CHEATS. Copy right SRT X CHEATS
     status: t.status || 'PENDING', txCode: t.txCode || '', reviewedAt: t.reviewedAt || '',
   }));
@@ -551,8 +563,8 @@ router.get('/feedback', asyncHandler(async (req, res) => {
 }));
 
 // RESELLER / PRO RESELLER now unlock automatically from a SINGLE deposit (see depositUpdate in src/proTier.js):
-//   RESELLER      = one deposit of NRP 2000+
-//   PRO RESELLER  = 10+ keys bought AND one new deposit of NRP 3500+
+//   RESELLER      = one deposit of Rs 2000+
+//   PRO RESELLER  = 10+ keys bought AND one new deposit of Rs 3500+
 // Small top-ups (100, 200 ...) are never added together. The old "apply" button, the 8-keys/1500-balance rule
 // and the Pro Reseller details/approval request are gone.
 router.get('/reseller-progress', asyncHandler(async (req, res) => {
@@ -561,6 +573,7 @@ router.get('/reseller-progress', asyncHandler(async (req, res) => {
   res.json({
     success: true,
     role: data.role || 'user',
+    referred: !!data.referredBy,
     totalKeysBought: Number(data.totalKeysBought || 0),
     balance: Number(data.balance || 0),
     resellerDeposit: RESELLER_MIN_DEPOSIT,
@@ -572,7 +585,7 @@ router.get('/reseller-progress', asyncHandler(async (req, res) => {
 router.get('/pro-reseller', asyncHandler(async (req, res) => {
   const snap = await getUserDoc(req.uid);
   const d = snap.exists ? snap.data : {};
-  res.json({ success: true, role: d.role || 'user', ...proPublicState(d) });
+  res.json({ success: true, role: d.role || 'user', referred: !!d.referredBy, ...proPublicState(d) });
 }));
 
 const lastAvatarUpload = new Map();
