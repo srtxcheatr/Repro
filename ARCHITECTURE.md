@@ -50,3 +50,7 @@ Webhooks need `PUBLIC_BACKEND_URL` (https). Secret header is verified on both we
 
 ## Caching
 Catalog 6 h, users directory 12 h with dirty refresh, user doc 5 min. **Every writer must call `invalidateUserDoc(uid, …)`** or the panel/bots show stale data.
+
+
+## v13
+`src/referral.js` (codes, attach, cashback, transfer) · `routes/referral.js` (`/api/referral/check|me|transfer`) · `src/diamonds.js` (Pro packages, `depositQuote`). Env: `REFERRAL_CASHBACK_PERCENT`, `PRO_DIAMOND_PACKAGES`. New collection `refCodes`.

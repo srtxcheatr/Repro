@@ -43,3 +43,10 @@ Sends had a 5 s timeout, no retry, 429s dropped; health spam shared the same cha
 - Strike banner on the website: shown for 1 hour from the first time the browser displays it (localStorage key `srtx_fp_seen:*`), then hidden for good. The strike itself stays on the account.
 - Admin-bot buttons use Telegram's button `style` (`success` green / `danger` red) instead of the ✅ / ❌ emoji. Old Telegram apps ignore `style` and just show the plain text.
 - `/removeallrestriction` (admin bot, `removeAllRestrictions` in `src/adminOps.js`): after a confirm button it deletes `ban`, `banned` and `fakePayment` (the website warning goes away and the next strike starts again at 1/3) and sets `requestStatus` back to `Active` if it was `Banned`. Balance, purchase history and top-up records (including the REJECTED fake ones) are kept; an `adminLog` line and a Telegram notice record who did it.
+
+## Referral + diamonds (v13)
+- Currency unit is now **diamond (💎)**, 1 NRP = 1 diamond; stored `balance` numbers did not change. Money the customer pays (eSewa/QR) is shown as **Rs**. The reseller API JSON still says `"currency": "NRP"` on purpose (do not break clients).
+- Referral: `refCodes/{CODE}` -> uid; `users.refCode` (reseller/pro only, made lazily by `/api/referral/me`); `users.referredBy` (uid, '' when released), `referredByFormer`, `referredAt`, `referralEarnings` (referrer), `referralCashbackGiven` (referred). Code is only applied to NEW accounts (`/api/user/init` body `refCode`).
+- Cashback = floor(price * REFERRAL_CASHBACK_PERCENT/100) (default 5), paid after the purchase committed (`payCashback`, never throws); only while the buyer is a plain `user`.
+- Role -> reseller/pro (deposit, admin panel, bot) clears `referredBy` through `releaseReferralFields` in `src/proTier.js`. Auto-unlock by deposit still works for referred users; only the unlock *cards* are hidden.
+- Pro deposit packages live in `src/diamonds.js` (`PRO_DIAMOND_PACKAGES="500:570,1000:1100,2000:2150"`); the server enforces them for role pro_reseller (website + Telegram deposit bot). Top-up requests store `amount` (Rs paid) and `diamonds` (credited).

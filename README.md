@@ -180,3 +180,8 @@ API: `GET /api/support/overview`, `GET /api/support/tickets/:id`, `POST /api/sup
 * **PRO RESELLER** — needs **10+ keys bought** (`PRO_RESELLER_MIN_KEYS`) AND ONE new deposit of NRP **3500+** (`PRO_RESELLER_MIN_DEPOSIT`).
 * Deposits are never added together (100 + 200 + ... does not count) — each single deposit is checked on its own, whether it comes from QR, Telegram, admin, employee or the bot (`depositUpdate` in `src/proTier.js`).
 * Removed: Cashback missions, STAR cashback (`/api/rewards/claim-star`), the old "8 keys + NRP 1500 balance" apply button (`/api/user/apply-reseller`), and the Pro Reseller details form / Telegram approval flow.
+
+
+## v13 env vars
+- `REFERRAL_CASHBACK_PERCENT` (default `5`)
+- `PRO_DIAMOND_PACKAGES` (default `500:570,1000:1100,2000:2150`, format `diamonds:rupees`)

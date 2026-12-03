@@ -1,5 +1,17 @@
 # TRACKER
 
+## v13 - referral + diamonds
+| # | Item | Status |
+|---|---|---|
+| 1 | Refer code/link for Reseller + Pro (`/refer.php`, `/login.php?ref=CODE`, email + Google sign-up both carry the code) | 🧪 |
+| 2 | Referred accounts: reseller/pro unlock cards hidden | 🧪 |
+| 3 | Reseller/Pro can transfer diamonds to their referred users (`POST /api/referral/transfer`) | 🧪 |
+| 4 | 5% cashback to the referrer on every purchase of a referred plain user (store, shop project, Glory bot) | 🧪 |
+| 5 | Referred user becomes Reseller/Pro (deposit, admin panel, bot `/mode`) -> leaves referrer list, cashback stops | 🧪 |
+| 6 | NRP -> diamonds (1:1, balances unchanged); deposit amounts shown as Rs | 🧪 |
+| 7 | Add-diamond list: user/reseller = old free amount; Pro = 500=Rs570, 1000=Rs1100, 2000=Rs2150 | 🧪 ❓ confirm Pro pays MORE Rs than diamonds received |
+| 8 | `tests/referral.test.mjs` | ✅ |
+
 Legend: ✅ done · 🧪 done, needs live test · ⏳ open · ❓ needs owner answer
 
 ## v12 - payment checks
