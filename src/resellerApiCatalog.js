@@ -12,13 +12,8 @@ export const resellerPrice = (p, role = 'reseller') => Number(tierPrice(p, role 
 const toStatus = (maintenance, outOfStock) => (maintenance ? 'maintenance' : outOfStock ? 'out_of_stock' : 'available');
 
 // Manual-stock durations report how many keys are left (null for supplier products = no fixed number).
-// Auto-priced (provider) durations report the provider's live stock, refreshed hourly + on every purchase.
-const stockOf = (d) => {
-  if (d.stockMode === true) return Math.max(0, Math.floor(Number(d.stock) || 0));
-  if (d.autoPrice === true && d.providerStock !== null && d.providerStock !== undefined && Number.isFinite(Number(d.providerStock))) return Math.max(0, Math.floor(Number(d.providerStock)));
-  return null;
-};
-const soldOut = (d) => (d.stockMode === true || d.autoPrice === true) && stockOf(d) === 0;
+const stockOf = (d) => (d.stockMode === true ? Math.max(0, Math.floor(Number(d.stock) || 0)) : null);
+const soldOut = (d) => d.stockMode === true && stockOf(d) === 0;
 
 export async function listApiProducts(role = 'reseller') {
   // src by SRT X CHEATS. Copy right SRT X CHEATS

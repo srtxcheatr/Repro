@@ -286,7 +286,7 @@ export async function getLiveCatalog(role = 'user') {
       // src by SRT X CHEATS. Copy right SRT X CHEATS
       maintenance: !!o.maintenance,
       maintenanceMessage: o.maintenance ? (o.maintenanceMessage || merged[sku].maintenanceMessage || 'This product is temporarily under maintenance.') : undefined,
-      outOfStock: !!o.outOfStock || ((merged[sku].stockMode === true || merged[sku].autoPrice === true) && merged[sku].outOfStock === true),
+      outOfStock: !!o.outOfStock || (merged[sku].stockMode === true && merged[sku].outOfStock === true),
       outOfStockMessage: (o.outOfStock || merged[sku].outOfStock) ? (o.outOfStockMessage || merged[sku].outOfStockMessage || 'Out of stock — check back soon.') : undefined,
       ...(o.image !== undefined ? { image: o.image } : {}),
       // src by SRT X CHEATS. Copy right SRT X CHEATS
