@@ -34,7 +34,6 @@ import { asyncHandler } from './src/asyncHandler.js';
 // src by SRT X CHEATS. Copy right SRT X CHEATS
 import { policyCache } from './src/sharedCaches.js';
 import { loadVersions } from './src/versions.js';
-import { startAutoPricingScheduler, syncProviderNow } from './src/autoPricing.js';
 
 const app = express();
 app.disable('x-powered-by');
@@ -151,15 +150,6 @@ app.use('/api/reseller/v1', resellerApiRoutes);
 app.use('/api/pi/v1', piApiRoutes);
 app.use('/api/reseller-portal', resellerPortalRoutes);
 
-// Free-tier Render sleeps, which also pauses the hourly timer. Point a free cron (cron-job.org / UptimeRobot)
-// at /api/cron/price-sync?secret=CRON_SECRET every 30-60 min to keep prices + stock fresh and the service awake.
-app.get('/api/cron/price-sync', asyncHandler(async (req, res) => {
-  const secret = process.env.CRON_SECRET;
-  if (!secret || String(req.query.secret || '') !== secret) return res.status(403).json({ success: false });
-  const r = await syncProviderNow('cron');
-  res.json({ success: r.ok, updated: r.updated, priceChanges: r.priceChanges, stockChanges: r.stockChanges, error: r.error || undefined });
-}));
-
 app.use((err, req, res, next) => {
   // src by SRT X CHEATS. Copy right SRT X CHEATS
   console.error('[srtx-backend] Unhandled error:', redact(err).slice(0, 1500));
@@ -177,7 +167,6 @@ app.listen(PORT, () => {
   registerPublicWebhook().catch(() => {});
   registerDepositWebhook().catch(() => {});
   startHealthMonitor();
-  startAutoPricingScheduler();
   // src by SRT X CHEATS. Copy right SRT X CHEATS
   if (gloryConfigured() && process.env.GLORY_DIAG_ON_START !== '0') {
     setTimeout(() => diagnoseGlory().then((l) => l.forEach((x) => console.log('[glory-diag]', x))).catch(() => {}), 3000);
