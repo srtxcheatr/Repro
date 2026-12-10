@@ -1,3 +1,4 @@
+import { salesLast24h } from '../src/autoPrice.js';
 // src by SRT X CHEATS. Copy right SRT X CHEATS
 import express from 'express';
 import crypto from 'crypto';
@@ -411,6 +412,7 @@ router.post('/products/:sku/out-of-stock', asyncHandler(async (req, res) => {
   await db().collection('productStatus').doc(sku).set({
     outOfStock,
     // src by SRT X CHEATS. Copy right SRT X CHEATS
+    outOfStockUntil: null,
     outOfStockMessage: outOfStock ? (message || 'Out of stock — check back soon.') : null,
     updatedAt: Date.now(),
   }, { merge: true });
@@ -978,6 +980,10 @@ router.post('/redeem-codes/:code/deactivate', asyncHandler(async (req, res) => {
   redeemListCache.invalidate();
   // src by SRT X CHEATS. Copy right SRT X CHEATS
   res.json({ success: true });
+}));
+
+router.get('/sales-24h', asyncHandler(async (req, res) => {
+  res.json({ success: true, ...(await salesLast24h()) });
 }));
 
 router.get('/stats', asyncHandler(async (req, res) => {
