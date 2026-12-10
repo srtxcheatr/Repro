@@ -1,5 +1,10 @@
 // src by SRT X CHEATS. Copy right SRT X CHEATS
+// Same call as before, but also returns what the provider really charged us (INR) and our provider balance.
 export async function fetchRealKey(sku, product, androidId = null) {
+  return (await fetchRealKeyDetailed(sku, product, androidId)).key;
+}
+
+export async function fetchRealKeyDetailed(sku, product, androidId = null) {
   const API_KEY = process.env.RESELLER_API_KEY;
   const MASTER_KEY = process.env.RESELLER_MASTER_KEY;
   const API_URL = process.env.RESELLER_ENDPOINT || 'https://bantibhaiya.to/api/reseller_v1.php';
@@ -76,7 +81,7 @@ export async function fetchRealKey(sku, product, androidId = null) {
   } catch (_) {
     // plain-text key: only when the request succeeded, it is not HTML, and it is a single short token line
     if (response.ok && !looksHtml && text.trim().length > 0 && text.trim().length < 100 && !/[<>]/.test(text)) {
-      return text.trim();
+      return { key: text.trim(), unitPrice: null, totalPrice: null, newBalance: null };
     // src by SRT X CHEATS. Copy right SRT X CHEATS
     }
     console.error('[Reseller] Unreadable supplier response, HTTP', response.status, text.slice(0, 200));
@@ -105,5 +110,12 @@ export async function fetchRealKey(sku, product, androidId = null) {
 
   console.log('[Reseller] Key fetched successfully');
   // src by SRT X CHEATS. Copy right SRT X CHEATS
-  return key;
+  const n = (v) => { const x = Number(v); return Number.isFinite(x) && x > 0 ? x : null; };
+  const nb = Number(data.new_balance);
+  return {
+    key,
+    unitPrice: n(data.unit_price ?? data.price),
+    totalPrice: n(data.total_price),
+    newBalance: Number.isFinite(nb) ? nb : null,
+  };
 }

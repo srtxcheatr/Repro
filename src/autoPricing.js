@@ -326,12 +326,25 @@ export function startAutoPricingScheduler() {
 
 // ───────────────────────── sales / profit ─────────────────────────
 // One document per paid order (web checkout = 1 key, API order = n keys).
-export async function recordSale({ uid, email = '', role = 'user', product, qty = 1, unitPrice, keys = [], via = 'web', orderId = null }) {
+export async function setProviderBalance(balance) {
+  const b = Number(balance);
+  if (!Number.isFinite(b)) return;
+  db().collection('config').doc('providerBalance').set({ balance: b, at: Date.now() }).catch(() => {});
+}
+export async function getProviderBalance() {
+  const s = await db().collection('config').doc('providerBalance').get();
+  return s.exists ? s.data() : null;
+}
+
+// providerInrTotal = what the provider really charged for this sale (from its buy reply). When known it beats the
+// catalog price, so profit = price paid - provider's real INR charge * rate.
+export async function recordSale({ uid, email = '', role = 'user', product, qty = 1, unitPrice, keys = [], via = 'web', orderId = null, providerInrTotal = null }) {
   try {
     const cfg = await getConfig();
     const q = Math.max(1, Number(qty) || 1);
     const price = round2(Number(unitPrice));
-    const providerR = Number(product?.providerR);
+    const realInr = Number(providerInrTotal) > 0 ? Number(providerInrTotal) / q : NaN;
+    const providerR = Number.isFinite(realInr) ? realInr : Number(product?.providerR);
     const costKnown = Number.isFinite(providerR) && providerR > 0;
     const unitCost = costKnown ? round2(providerR * cfg.rate) : (Number.isFinite(Number(product?.costNrp)) ? round2(Number(product.costNrp)) : null);
     const revenue = round2(price * q);
@@ -340,7 +353,7 @@ export async function recordSale({ uid, email = '', role = 'user', product, qty 
       at: Date.now(), uid, email, role, via, orderId,
       sku: product?.sku || null, pid: String(product?.pid ?? ''), row: product?.row || product?.name || '',
       duration: apiLabel(product || {}) || product?.duration || '', qty: q,
-      unitPrice: price, revenue, unitCost, cost, profit: cost === null ? null : round2(revenue - cost),
+      unitPrice: price, providerInrUnit: Number.isFinite(realInr) ? round2(realInr) : null, revenue, unitCost, cost, profit: cost === null ? null : round2(revenue - cost),
       keys: (Array.isArray(keys) ? keys : [keys]).map(String).slice(0, 100),
     });
     if (product?.autoPrice === true && product?.sku && Number.isFinite(Number(product.providerStock))) {
@@ -372,7 +385,7 @@ export async function profitReport({ limit = 300 } = {}) {
   const fix = (o) => ({ ...o, revenue: round2(o.revenue), cost: round2(o.cost), profit: round2(o.profit) });
   const today = sales.filter((s) => s.at >= startToday);
   const last24 = sales.filter((s) => s.at >= now - 24 * 3600_000);
-  return { today: fix(sum(today)), last24h: fix(sum(last24)), startToday, sales: sales.slice(0, limit), rate: cfg.rate };
+  return { today: fix(sum(today)), last24h: fix(sum(last24)), startToday, sales: sales.slice(0, limit), rate: cfg.rate, providerBalance: await getProviderBalance().catch(() => null) };
 }
 
 // Latest provider data we know about (live memo, else the last pasted/fetched snapshot).
