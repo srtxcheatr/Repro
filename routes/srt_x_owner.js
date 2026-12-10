@@ -27,7 +27,6 @@ import { listBots, createBot, updateBot, deleteBot } from '../src/leaderboardBot
 import { ROLES, depositUpdate, roleChangeUpdate, proPublicState } from '../src/proTier.js';
 import { announceProActivated } from '../src/proReseller.js';
 import { uploadImage } from '../src/imgbb.js';
-import { getConfig, saveConfig, calcTiers, syncProviderNow, readSyncState, fetchProviderCatalog, parseProviderText, saveProviderSnapshot, getKnownProviderCatalog, profitReport, round2 } from '../src/autoPricing.js';
 import { MAX_KEYS_PER_ADD, cleanKeys, addKeys, listKeys, removeKey, deleteAllKeys } from '../src/stockKeys.js';
 
 const router = express.Router();
@@ -365,9 +364,6 @@ router.get('/products', asyncHandler(async (req, res) => {
       // src by SRT X CHEATS. Copy right SRT X CHEATS
       custom: !CATALOG[sku],
       stockMode: p.stockMode === true, stock: p.stockMode === true ? Math.max(0, Number(p.stock) || 0) : undefined,
-      autoPrice: p.autoPrice === true, providerR: p.providerR ?? null, providerU: p.providerU ?? null,
-      providerStock: p.autoPrice === true && p.providerStock !== undefined ? p.providerStock : null,
-      costNrp: p.costNrp ?? null, providerSyncAt: p.providerSyncAt || null, providerMissing: p.providerMissing === true,
     };
   });
 
@@ -551,7 +547,6 @@ router.post('/products/:sku/edit', asyncHandler(async (req, res) => {
     if (!v.length) return res.status(400).json({ success: false, error: `Select at least one tag (${VALID_TAGS.join(', ')})` });
     fields.tags = v;
   }
-  if (req.body?.autoPrice !== undefined) fields.autoPrice = req.body.autoPrice === true;
   if (req.body?.apiDuration !== undefined) {
     // src by SRT X CHEATS. Copy right SRT X CHEATS
     const v = String(req.body.apiDuration).trim();
@@ -1348,119 +1343,6 @@ router.get('/api-orders', asyncHandler(async (req, res) => {
     }),
   });
 // src by SRT X CHEATS. Copy right SRT X CHEATS
-}));
-
-// ───────────────────────── AUTO PRICING / PROVIDER FETCH / PROFIT ─────────────────────────
-router.get('/auto-pricing', asyncHandler(async (req, res) => {
-  const [config, state, auto] = await Promise.all([
-    getConfig({ fresh: true }), readSyncState().catch(() => ({})),
-    db().collection('customProducts').where('autoPrice', '==', true).count().get().then((c) => c.data().count).catch(() => 0),
-  ]);
-  res.json({ success: true, config, state, autoProducts: auto });
-}));
-
-router.post('/auto-pricing/config', asyncHandler(async (req, res) => {
-  const b = req.body || {};
-  const patch = {};
-  for (const k of ['rate', 'proPct', 'resellerPct', 'userMultiplier', 'intervalMin', 'tzOffsetMin']) {
-    if (b[k] !== undefined && b[k] !== '') {
-      const n = Number(b[k]);
-      if (!Number.isFinite(n)) return res.status(400).json({ success: false, error: `${k} must be a number` });
-      patch[k] = n;
-    }
-  }
-  if (b.enabled !== undefined) patch.enabled = b.enabled === true;
-  const config = await saveConfig(patch);
-  res.json({ success: true, config });
-}));
-
-// Re-prices every autoPrice product from the provider right now (also what the hourly job runs).
-router.post('/auto-pricing/sync', rateLimit({ windowMs: 60_000, max: 6, name: 'admin-sync' }), asyncHandler(async (req, res) => {
-  const result = await syncProviderNow('manual');
-  res.json({ success: result.ok, result, error: result.error || undefined });
-}));
-
-async function annotateProvider(products) {
-  const cfg = await getConfig();
-  const mine = await db().collection('customProducts').get();
-  const have = new Map();
-  mine.forEach((d) => { const x = d.data(); have.set(`${String(x.pid ?? '').trim()}|${normDuration(apiLabel(x))}`, { sku: d.id, auto: x.autoPrice === true }); });
-  return products.map((p) => ({
-    pid: p.pid, name: p.name,
-    durations: p.durations.map((d) => {
-      const t = calcTiers(d.priceR, cfg);
-      const h = have.get(`${String(p.pid).trim()}|${normDuration(d.label)}`);
-      return { label: d.label, stock: d.stock, priceR: d.priceR, priceU: d.priceU, tiers: t, added: !!h, sku: h?.sku || null, auto: !!h?.auto };
-    }),
-  }));
-}
-
-router.get('/provider/products', asyncHandler(async (req, res) => {
-  let source = 'api'; let products; let note = null;
-  try { products = (await fetchProviderCatalog()).products; await saveProviderSnapshot(products, 'api'); }
-  catch (e) {
-    products = await getKnownProviderCatalog(); source = 'snapshot'; note = e.message;
-    if (!products.length) return res.status(502).json({ success: false, error: e.message, needsPaste: true });
-  }
-  res.json({ success: true, source, note, config: await getConfig(), products: await annotateProvider(products) });
-}));
-
-router.post('/provider/import-text', asyncHandler(async (req, res) => {
-  const text = String(req.body?.text || '');
-  if (text.length < 10) return res.status(400).json({ success: false, error: 'Paste the provider table text first' });
-  if (text.length > 400_000) return res.status(400).json({ success: false, error: 'Text is too long' });
-  const products = parseProviderText(text);
-  if (!products.length) return res.status(400).json({ success: false, error: 'No products found. The text needs lines like "1 Hours [Stock: 908] | U: ₹22.5 | R: ₹9" next to the product name + PID.' });
-  await saveProviderSnapshot(products, 'pasted');
-  res.json({ success: true, source: 'pasted', config: await getConfig(), products: await annotateProvider(products) });
-}));
-
-// 1-click add: { items: [{ pid, labels: ['1 Hours', ...] }], image, tags: [] }
-router.post('/provider/add', asyncHandler(async (req, res) => {
-  const items = Array.isArray(req.body?.items) ? req.body.items : [];
-  const image = String(req.body?.image || '').trim();
-  const bodyTags = normalizeTags(req.body?.tags);
-  if (!items.length) return res.status(400).json({ success: false, error: 'Select at least one product' });
-  if (!/^https:\/\//i.test(image)) return res.status(400).json({ success: false, error: 'Image must be an https:// link' });
-
-  const known = await getKnownProviderCatalog();
-  const cfg = await getConfig();
-  const batch = db().batch();
-  const created = []; const skipped = [];
-  for (const it of items.slice(0, 40)) {
-    const prov = known.find((p) => String(p.pid) === String(it.pid));
-    if (!prov) { skipped.push({ pid: it.pid, reason: 'not in the fetched provider list' }); continue; }
-    const row = String(it.name || prov.name).trim().slice(0, 80);
-    const upper = `${row}`.toUpperCase();
-    const tags = bodyTags.length ? bodyTags : normalizeTags([/NON\s?ROOT/.test(upper) ? 'NONROOT' : /\bROOT\b/.test(upper) ? 'ROOT' : /\bIOS\b/.test(upper) ? 'IOS' : /\bPC\b/.test(upper) ? 'PC' : 'NONROOT']);
-    const existing = await loadPidProducts(prov.pid);
-    const labels = Array.isArray(it.labels) && it.labels.length ? it.labels : prov.durations.map((d) => d.label);
-    let i = 0;
-    for (const label of labels) {
-      const d = prov.durations.find((x) => normDuration(x.label) === normDuration(label));
-      if (!d) { skipped.push({ pid: prov.pid, label, reason: 'duration not in provider list' }); continue; }
-      if (findLabelConflict(existing, prov.pid, d.label)) { skipped.push({ pid: prov.pid, label: d.label, reason: 'already added' }); continue; }
-      const t = calcTiers(d.priceR, cfg);
-      if (!t) { skipped.push({ pid: prov.pid, label: d.label, reason: 'provider price missing' }); continue; }
-      const stock = d.stock === null ? null : Math.max(0, Math.floor(d.stock));
-      const sku = `custom_${prov.pid}_${Date.now().toString(36)}_${++i}`;
-      const product = {
-        pid: String(prov.pid), row, name: `${row} ${d.label}`, duration: d.label, apiDuration: d.label,
-        price: t.price, priceReseller: t.priceReseller, priceProReseller: t.priceProReseller, image, tags, createdAt: Date.now(),
-        autoPrice: true, providerR: d.priceR, providerU: d.priceU ?? null, providerStock: stock, costNrp: t.cost, providerSyncAt: Date.now(),
-        ...(stock !== null && stock <= 0 ? { outOfStock: true, outOfStockMessage: 'Out of stock — check back soon.' } : {}),
-      };
-      batch.set(db().collection('customProducts').doc(sku), product);
-      created.push({ sku, ...product });
-    }
-  }
-  if (created.length) { await batch.commit(); invalidateCustomProductCache(); }
-  res.json({ success: true, created: created.length, skipped, products: created.map((c) => ({ sku: c.sku, name: c.name, price: c.price })) });
-}));
-
-router.get('/profit', asyncHandler(async (req, res) => {
-  const r = await profitReport({ limit: Math.min(500, parseInt(req.query.limit, 10) || 200) });
-  res.json({ success: true, ...r });
 }));
 
 export default router;

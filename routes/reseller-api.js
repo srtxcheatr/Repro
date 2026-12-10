@@ -11,14 +11,13 @@ import { invalidateUserDoc } from '../src/userCache.js';
 // src by SRT X CHEATS. Copy right SRT X CHEATS
 import { getMaintenanceForSku, adjustCustomStock } from '../src/srt_storage_product.js';
 import { takeKeys } from '../src/stockKeys.js';
-import { fetchRealKeyDetailed } from '../src/upstream.js';
+import { fetchRealKey } from '../src/upstream.js';
 import { keyToString } from '../src/apiMatch.js';
 import { authenticateClient, getApiSettings, touchLastUsed, sha256 } from '../src/apiClients.js';
 import { listApiProducts, findApiProduct } from '../src/resellerApiCatalog.js';
 // src by SRT X CHEATS. Copy right SRT X CHEATS
 import { telegramNotify, esc } from '../src/telegram.js';
 import { activeBan } from '../src/ban.js';
-import { ensureFresh, recordSale, setProviderBalance } from '../src/autoPricing.js';
 
 const router = express.Router();
 router.use(express.urlencoded({ extended: false, limit: '8kb' }));
@@ -100,7 +99,6 @@ async function processBuy(auth, body) {
     return fail(400, 'INVALID_REQUEST_ID', 'request_id may only use letters, numbers and _ - : . (max 64).');
   }
 
-  await ensureFresh();   // provider price + stock re-check (max once a minute)
   const found = await findApiProduct(pid, durationIn, priceRole);
   // src by SRT X CHEATS. Copy right SRT X CHEATS
   if (found.error === 'NOT_FOUND') {
@@ -131,15 +129,6 @@ async function processBuy(auth, body) {
       return fail(409, 'OUT_OF_STOCK', have
         ? `Only ${have} key${have === 1 ? '' : 's'} left in stock for this duration. Lower the quantity.`
         : 'This duration is currently out of stock.', { stock: have });
-    }
-  }
-
-  if (product.autoPrice === true) {
-    if (product.outOfStock) return fail(409, 'OUT_OF_STOCK', product.outOfStockMessage || 'This duration is currently out of stock.');
-    const have = Number(product.providerStock);
-    if (Number.isFinite(have) && have < quantity) {
-      const left = Math.max(0, Math.floor(have));
-      return fail(409, 'OUT_OF_STOCK', left ? `Only ${left} key${left === 1 ? '' : 's'} left in stock for this duration. Lower the quantity.` : 'This duration is currently out of stock.', { stock: left });
     }
   }
 
@@ -231,7 +220,7 @@ async function processBuy(auth, body) {
         { balance: round2(insufficient.balance), required: total });
     }
 
-    const { keys, failures, inrSpent } = await buyKeysFromUpstream({ product, quantity, androidId, orderRef });
+    const { keys, failures } = await buyKeysFromUpstream({ product, quantity, androidId, orderRef });
 // src by SRT X CHEATS. Copy right SRT X CHEATS
 
     const delivered = keys.length;
@@ -267,7 +256,6 @@ async function processBuy(auth, body) {
         `Debited: 💎 ${total} · delivered ${delivered}/${quantity} · refund owed: 💎 ${refund}`, 'reseller');
     }
 
-    if (delivered > 0) recordSale({ uid, email: auth.user.email || '', role: priceRole, product, qty: delivered, unitPrice, keys, via: 'api', orderId, providerInrTotal: inrSpent || null });
     // src by SRT X CHEATS. Copy right SRT X CHEATS
     notifyOrder({ auth, order, finished, total, balanceBefore });
     return orderResponse({ ...order, ...finished });
@@ -293,7 +281,6 @@ async function buyKeysFromUpstream({ product, quantity, androidId, orderRef }) {
   const keys = [];
   const failures = [];
   const saves = [];
-  const inrSpent = { n: 0 };
   const deadline = Date.now() + BUY_BUDGET_MS;
   let next = 0;
   // src by SRT X CHEATS. Copy right SRT X CHEATS
@@ -306,10 +293,7 @@ async function buyKeysFromUpstream({ product, quantity, androidId, orderRef }) {
       if (i >= quantity) return;
       if (abort || Date.now() > deadline) { failures.push(abort ? 'provider failing — remaining skipped' : 'time budget reached'); continue; }
       try {
-        const got = await fetchRealKeyDetailed(product.sku, product, androidId || null);
-        const key = keyToString(got.key);
-        if (got.totalPrice ?? got.unitPrice) inrSpent.n += (got.totalPrice ?? got.unitPrice);
-        if (got.newBalance != null) setProviderBalance(got.newBalance);
+        const key = keyToString(await fetchRealKey(product.sku, product, androidId || null));
         if (!key) throw new Error('empty key returned');
         // src by SRT X CHEATS. Copy right SRT X CHEATS
         keys.push(key);
@@ -325,7 +309,7 @@ async function buyKeysFromUpstream({ product, quantity, androidId, orderRef }) {
   await Promise.all(Array.from({ length: Math.min(UPSTREAM_CONCURRENCY, quantity) }, worker));
   // src by SRT X CHEATS. Copy right SRT X CHEATS
   await Promise.allSettled(saves);
-  return { keys, failures, inrSpent: inrSpent.n };
+  return { keys, failures };
 }
 
 function notifyOrder({ auth, order, finished, total, balanceBefore }) {
