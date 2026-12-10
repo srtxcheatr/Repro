@@ -1,6 +1,6 @@
 // src by SRT X CHEATS. Copy right SRT X CHEATS
 import { payCashback } from '../src/referral.js';
-import { ensureFresh, recordSale } from '../src/autoPricing.js';
+import { ensureFresh, recordSale, setProviderBalance } from '../src/autoPricing.js';
 import express from 'express';
 import crypto from 'crypto';
 import admin from 'firebase-admin';
@@ -9,7 +9,7 @@ import { asyncHandler } from '../src/asyncHandler.js';
 import { db, requireFirebaseUid, userCors } from '../src/firebase.js';
 import { catalogFind, getMaintenanceForSku, findCustomProductFresh, adjustCustomStock } from '../src/srt_storage_product.js';
 import { telegramNotify, telegramFormat } from '../src/telegram.js';
-import { fetchRealKey } from '../src/upstream.js';
+import { fetchRealKeyDetailed } from '../src/upstream.js';
 import { takeKeyInTx } from '../src/stockKeys.js';
 // src by SRT X CHEATS. Copy right SRT X CHEATS
 import { invalidateUserDoc } from '../src/userCache.js';
@@ -257,6 +257,7 @@ async function runCheckoutJob(jobId, uid, email, sku, buyerName, buyerWa, androi
     // src by SRT X CHEATS. Copy right SRT X CHEATS
     setJob(jobId, { percent: 35, label: 'Checking balance...' });
 
+    let providerInfo = null;
     const result = await db().runTransaction(async (tx) => {
       const snap = await tx.get(userRef);
       const currentBalance = snap.exists ? Number(snap.data().balance || 0) : 0;
@@ -276,7 +277,9 @@ async function runCheckoutJob(jobId, uid, email, sku, buyerName, buyerWa, androi
         if (!taken) throw new Error('This duration is currently out of stock.');
         key = taken.key;
       } else {
-        key = await fetchRealKey(sku, product, androidId);
+        const got = await fetchRealKeyDetailed(sku, product, androidId);
+        key = got.key;
+        providerInfo = got;
       }
       setJob(jobId, { percent: 80, label: product.stockMode ? 'Key reserved...' : 'Server connected...' });
 
@@ -305,7 +308,8 @@ async function runCheckoutJob(jobId, uid, email, sku, buyerName, buyerWa, androi
     // a successful purchase into "Purchase rejected" or skip the success alert below.
     try { if (product.stockMode) adjustCustomStock(sku, -1); invalidateUserDoc(uid); leaderboardCache.invalidate(); } catch (e) { console.error('[purchase] cache invalidate failed', e?.message || e); }
 
-    recordSale({ uid, email, role, product: { ...product, sku }, qty: 1, unitPrice: realPrice, keys: [result.key], via: 'web' });   // profit log (never blocks the key)
+    recordSale({ uid, email, role, product: { ...product, sku }, qty: 1, unitPrice: realPrice, keys: [result.key], via: 'web', providerInrTotal: providerInfo?.totalPrice ?? providerInfo?.unitPrice ?? null });
+    if (providerInfo?.newBalance != null) setProviderBalance(providerInfo.newBalance);   // profit log (never blocks the key)
     payCashback(uid, realPrice, product.name);   // 5% to the referrer (fire and forget, never blocks the key)
 
     setJob(jobId, { percent: 100, label: 'Delivered!', done: true, success: true, key: result.key, newBalance: result.newBalance, entry: result.entry });
