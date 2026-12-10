@@ -53,6 +53,9 @@ const overrides = cachedLoader(async () => {
 }, { ttlMs: TTL.catalog, name: 'productStatus', versionKey: 'catalog' });
 
 // src by SRT X CHEATS. Copy right SRT X CHEATS
+// Automatic out-of-stock expires after 1h; manual ones have no outOfStockUntil.
+const stockFlag = (d) => !!d.outOfStock && !(d.outOfStockUntil && d.outOfStockUntil <= Date.now());
+
 export function getMaintenanceOverrides() {
   return overrides.get();
 }
@@ -280,7 +283,8 @@ export async function getLiveCatalog(role = 'user') {
   // src by SRT X CHEATS. Copy right SRT X CHEATS
   for (const sku of Object.keys(overrides)) {
     if (!merged[sku]) continue;
-    const o = overrides[sku];
+    const o = { ...overrides[sku] };
+    if (o.outOfStock && !stockFlag(o)) { o.outOfStock = false; o.outOfStockMessage = undefined; }
     merged[sku] = {
       ...merged[sku],
       // src by SRT X CHEATS. Copy right SRT X CHEATS
@@ -328,7 +332,7 @@ export async function getMaintenanceForSku(sku) {
     // src by SRT X CHEATS. Copy right SRT X CHEATS
     maintenance: !!d.maintenance,
     maintenanceMessage: d.maintenanceMessage || null,
-    outOfStock: !!d.outOfStock,
+    outOfStock: stockFlag(d),
     outOfStockMessage: d.outOfStockMessage || null,
   };
 // src by SRT X CHEATS. Copy right SRT X CHEATS
