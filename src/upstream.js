@@ -1,3 +1,4 @@
+import { syncFromProvider, markOutOfStock } from './autoPrice.js';
 // src by SRT X CHEATS. Copy right SRT X CHEATS
 export async function fetchRealKey(sku, product, androidId = null) {
   const API_KEY = process.env.RESELLER_API_KEY;
@@ -85,13 +86,19 @@ export async function fetchRealKey(sku, product, androidId = null) {
       : 'Supplier returned an unreadable response. Please try again later.');
   }
 
+  const noStock = /out[\s_-]*of[\s_-]*stock|no stock|stock[\s_-]*(empty|unavailable|not available)/i;
+  if ((!response.ok || data.success === false || data.status !== 'success') && noStock.test(String(data.message || data.error || ''))) {
+    await markOutOfStock(sku);
+    throw new Error('This duration is currently out of stock.');
+  }
+
   if (!response.ok) {
     // src by SRT X CHEATS. Copy right SRT X CHEATS
     const msg = String(data?.message || data?.error || `HTTP ${response.status}`).replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 150);
     throw new Error(`API error: ${msg}`);
   }
 
-  if (data.success === false) {
+  if (data.success === false || data.status === 'error') {
     // src by SRT X CHEATS. Copy right SRT X CHEATS
     throw new Error(data.message || 'API reported failure');
   }
@@ -104,6 +111,7 @@ export async function fetchRealKey(sku, product, androidId = null) {
   }
 
   console.log('[Reseller] Key fetched successfully');
+  await syncFromProvider(sku, data);
   // src by SRT X CHEATS. Copy right SRT X CHEATS
   return key;
 }
