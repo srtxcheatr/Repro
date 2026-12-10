@@ -9,7 +9,6 @@ import { db, requireFirebaseUid, userCors } from '../src/firebase.js';
 import { catalogFind, getMaintenanceForSku, findCustomProductFresh, adjustCustomStock } from '../src/srt_storage_product.js';
 import { telegramNotify, telegramFormat } from '../src/telegram.js';
 import { fetchRealKey } from '../src/upstream.js';
-import { logSale } from '../src/autoPrice.js';
 import { takeKeyInTx } from '../src/stockKeys.js';
 // src by SRT X CHEATS. Copy right SRT X CHEATS
 import { invalidateUserDoc } from '../src/userCache.js';
@@ -255,8 +254,6 @@ async function runCheckoutJob(jobId, uid, email, sku, buyerName, buyerWa, androi
     // src by SRT X CHEATS. Copy right SRT X CHEATS
     setJob(jobId, { percent: 35, label: 'Checking balance...' });
 
-    let bought = null; // a transaction retry must never buy a second key
-    let fresh = null;
     const result = await db().runTransaction(async (tx) => {
       const snap = await tx.get(userRef);
       const currentBalance = snap.exists ? Number(snap.data().balance || 0) : 0;
@@ -276,19 +273,13 @@ async function runCheckoutJob(jobId, uid, email, sku, buyerName, buyerWa, androi
         if (!taken) throw new Error('This duration is currently out of stock.');
         key = taken.key;
       } else {
-        if (!bought) {
-          bought = await fetchRealKey(sku, product, androidId);
-          fresh = await findCustomProductFresh(sku, role).catch(() => null);
-          // charge the live price, even if the balance goes below zero (key is already bought)
-          if (Number(fresh?.price) > 0) realPrice = Number(fresh.price);
-        }
-        key = bought;
+        key = await fetchRealKey(sku, product, androidId);
       }
       setJob(jobId, { percent: 80, label: product.stockMode ? 'Key reserved...' : 'Server connected...' });
 
       setJob(jobId, { percent: 90, label: 'Finalizing order...' });
       // src by SRT X CHEATS. Copy right SRT X CHEATS
-      const newBalance = Math.round((currentBalance - realPrice) * 100) / 100;
+      const newBalance = currentBalance - realPrice;
       const historyEntry = {
         at: new Date().toISOString(), sku, row: product.row, name: product.name, duration: product.duration,
         price: realPrice, key, buyerName, buyerWa,
@@ -311,7 +302,6 @@ async function runCheckoutJob(jobId, uid, email, sku, buyerName, buyerWa, androi
     // a successful purchase into "Purchase rejected" or skip the success alert below.
     try { if (product.stockMode) adjustCustomStock(sku, -1); invalidateUserDoc(uid); leaderboardCache.invalidate(); } catch (e) { console.error('[purchase] cache invalidate failed', e?.message || e); }
 
-    await logSale({ sku, product, role, total: realPrice, costNpr: fresh?.costNpr, keys: [result.key] });
     payCashback(uid, realPrice, product.name);   // 5% to the referrer (fire and forget, never blocks the key)
 
     setJob(jobId, { percent: 100, label: 'Delivered!', done: true, success: true, key: result.key, newBalance: result.newBalance, entry: result.entry });

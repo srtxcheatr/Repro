@@ -1,5 +1,3 @@
-import { logSale } from '../src/autoPrice.js';
-import { findCustomProductFresh } from '../src/srt_storage_product.js';
 // src by SRT X CHEATS. Copy right SRT X CHEATS
 import { isResellerTier } from '../src/proTier.js';
 import express from 'express';
@@ -227,15 +225,13 @@ async function processBuy(auth, body) {
 
     const delivered = keys.length;
     const failed = quantity - delivered;
-    const fresh = delivered ? await findCustomProductFresh(product.sku, priceRole).catch(() => null) : null;
-    const livePrice = Number(fresh?.price) > 0 ? Number(fresh.price) : unitPrice;
-    const charged = round2(delivered * livePrice);
-    const refund = round2(total - charged); // negative = price went up, take the difference
+    const refund = round2(failed * unitPrice);
+    const charged = round2(delivered * unitPrice);
     // src by SRT X CHEATS. Copy right SRT X CHEATS
     const status = delivered === quantity ? 'completed' : delivered > 0 ? 'partial' : 'failed';
     const balanceAfter = round2(balanceBefore - total + refund);
     const finished = {
-      status, unitPrice: livePrice, keys, delivered, failed, charged, refunded: refund, balanceAfter, finishedAt: Date.now(),
+      status, keys, delivered, failed, charged, refunded: refund, balanceAfter, finishedAt: Date.now(),
       error: failures.length ? failures[0] : null,
     // src by SRT X CHEATS. Copy right SRT X CHEATS
     };
@@ -261,7 +257,6 @@ async function processBuy(auth, body) {
     }
 
     // src by SRT X CHEATS. Copy right SRT X CHEATS
-    if (delivered) await logSale({ sku: product.sku, product, role: priceRole, quantity: delivered, total: charged, costNpr: fresh?.costNpr, keys });
     notifyOrder({ auth, order, finished, total, balanceBefore });
     return orderResponse({ ...order, ...finished });
   } finally {
