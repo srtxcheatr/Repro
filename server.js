@@ -19,7 +19,6 @@ import telegramPublicRoutes from './routes/telegram-public.js';
 import telegramDepositRoutes from './routes/telegram-deposit.js';
 import supportRoutes from './routes/support.js';
 import referralRoutes from './routes/referral.js';
-import esewaAutoRoutes from './routes/esewa-auto.js';
 import { registerPublicWebhook } from './src/publicBot.js';
 import { registerDepositWebhook } from './src/depositBot.js';
 import { startHealthMonitor } from './src/healthMonitor.js';
@@ -131,7 +130,6 @@ app.get('/api/policy', userCors, asyncHandler(async (req, res) => {
 app.use('/api/auth', authRoutes);
 app.use('/api/user', userRoutes);
 app.use('/api/referral', referralRoutes);
-app.use('/api/esewa', esewaAutoRoutes);
 app.use('/api/admin', adminRoutes);
 // src by SRT X CHEATS. Copy right SRT X CHEATS
 app.use('/api/employee', employeeRoutes);
