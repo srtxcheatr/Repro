@@ -22,7 +22,6 @@ import { rateLimit } from '../src/security.js';
 import { isResellerTier, proPublicState, RESELLER_MIN_DEPOSIT, PRO_MIN_DEPOSIT, PRO_MIN_KEYS } from '../src/proTier.js';
 // src by SRT X CHEATS. Copy right SRT X CHEATS
 import { createQrTopup, validateTxCode } from '../src/topupQr.js';
-import { createAutoSession, sessionStatus, cancelSession, payInfo, autoConfigured } from '../src/esewaAuto.js';
 import { depositBotConfigured, createDepositLink } from '../src/depositBot.js';
 import { attachReferral } from '../src/referral.js';
 import { PRO_PACKAGES } from '../src/diamonds.js';
@@ -353,24 +352,7 @@ router.post('/topup-qr', rateLimit({ windowMs: 10 * 60_000, max: 8, name: 'topup
 }));
 
 
-// ---- eSewa auto-verified deposit (personal account; see src/esewaAuto.js) ----
-router.get('/esewa/config', (req, res) => res.json({ success: true, enabled: autoConfigured(), ...payInfo() }));
-router.post('/esewa/start', rateLimit({ windowMs: 10 * 60_000, max: 10, name: 'esewa-start' }), asyncHandler(async (req, res) => {
-  if (!autoConfigured()) return res.status(503).json({ success: false, error: 'Auto verification is not available right now. Please use the transaction ID option.' });
-  const r = await createAutoSession({ uid: req.uid, email: req.email, amount: req.body?.amount, diamonds: req.body?.diamonds, senderName: req.body?.senderName, ip: req.ip || '' });
-  if (!r.ok) return res.status(r.status).json({ success: false, error: r.error });
-  res.json({ success: true, ...r, ...payInfo() });
-}));
-router.get('/esewa/status/:reqId', rateLimit({ windowMs: 60_000, max: 60, name: 'esewa-status' }), asyncHandler(async (req, res) => {
-  const r = await sessionStatus(req.uid, String(req.params.reqId).slice(0, 24));
-  if (!r.ok) return res.status(r.status).json({ success: false, error: r.error });
-  res.json({ success: true, status: r.status, balance: r.balance, credited: r.credited });
-}));
-router.post('/esewa/cancel', rateLimit({ windowMs: 10 * 60_000, max: 20, name: 'esewa-cancel' }), asyncHandler(async (req, res) => {
-  const r = await cancelSession(req.uid, String(req.body?.reqId || '').slice(0, 24));
-  if (!r.ok) return res.status(r.status).json({ success: false, error: r.error });
-  res.json({ success: true, status: r.status });
-}));
+
 
 // "Deposit via Telegram": one-time deep link that ties the Telegram chat to THIS logged-in account
 router.post('/telegram-deposit-link', rateLimit({ windowMs: 10 * 60_000, max: 10, name: 'tg-deposit-link' }), asyncHandler(async (req, res) => {
