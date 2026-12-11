@@ -1,3 +1,4 @@
+import { sendNotification } from '../src/notify.js';
 import { salesLast24h } from '../src/autoPrice.js';
 // src by SRT X CHEATS. Copy right SRT X CHEATS
 import express from 'express';
@@ -979,6 +980,23 @@ router.post('/redeem-codes/:code/deactivate', asyncHandler(async (req, res) => {
   await ref.set({ active: false }, { merge: true });
   redeemListCache.invalidate();
   // src by SRT X CHEATS. Copy right SRT X CHEATS
+  res.json({ success: true });
+}));
+
+router.post('/notify', asyncHandler(async (req, res) => {
+  const title = String(req.body?.title || '').trim().slice(0, 80);
+  const message = String(req.body?.message || '').trim().slice(0, 500);
+  const email = String(req.body?.email || '').trim();
+  const type = req.body?.type === 'warning' ? 'warning' : 'announcement';
+  if (!title || !message) return res.status(400).json({ success: false, error: 'Enter a title and message' });
+  if (type === 'warning' && !email) return res.status(400).json({ success: false, error: 'A payment warning needs the buyer Gmail' });
+  let uid = '';
+  if (email) {
+    const q = await db().collection('users').where('email', '==', email).limit(1).get();
+    if (q.empty) return res.status(404).json({ success: false, error: 'No user with that Gmail' });
+    uid = q.docs[0].id;
+  }
+  await sendNotification({ title, message, type, uid });
   res.json({ success: true });
 }));
 

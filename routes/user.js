@@ -1,3 +1,4 @@
+import { listFor, mark, publicKey, saveSub } from '../src/notify.js';
 // src by SRT X CHEATS. Copy right SRT X CHEATS
 import express from 'express';
 import admin from 'firebase-admin';
@@ -302,6 +303,11 @@ router.post('/history-clear', asyncHandler(async (req, res) => {
 }));
 
 // src by SRT X CHEATS. Copy right SRT X CHEATS
+router.get('/notifications', asyncHandler(async (req, res) => res.json({ success: true, ...(await listFor(req.uid)), pushKey: await publicKey() })));
+router.post('/notifications/read', asyncHandler(async (req, res) => { await mark(req.uid, 'notifReadAt'); res.json({ success: true }); }));
+router.post('/notifications/clear', asyncHandler(async (req, res) => { await mark(req.uid, 'notifClearedAt'); res.json({ success: true }); }));
+router.post('/notifications/subscribe', asyncHandler(async (req, res) => res.json({ success: await saveSub(req.uid, String(req.body?.endpoint || '')) })));
+
 router.post('/topup', asyncHandler(async (req,res)=>{
   const amount=parseInt(req.body?.amount,10);
   const txCheck=validateTxCode(req.body?.txCode);
