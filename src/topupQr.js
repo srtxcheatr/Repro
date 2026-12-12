@@ -1,3 +1,4 @@
+import { sendNotification } from './notify.js';
 // src by SRT X CHEATS. Copy right SRT X CHEATS
 import crypto from 'node:crypto';
 import { db } from './firebase.js';
@@ -249,7 +250,13 @@ export async function resolveRequest(reqId, decision, by = 'telegram') {
     return result;
   // src by SRT X CHEATS. Copy right SRT X CHEATS
   });
-  if (out.ok) invalidateUserDoc(uid, { history: false });
+  if (out.ok) {
+    invalidateUserDoc(uid, { history: false });
+    const n = out.decision === 'load'
+      ? { type: 'announcement', title: '✅ Balance approved', message: `💎 ${out.amount} was added to your balance. New balance: 💎 ${out.after}.` }
+      : { type: 'warning', title: '⚠️ Payment rejected', message: out.step?.text || 'Your payment was rejected.' };
+    sendNotification({ ...n, uid }).catch((e) => console.error('[notify]', e.message));
+  }
   return { ...out, uid, messages: idx.data().messages || [], base: idx.data() };
 }
 
@@ -272,6 +279,7 @@ async function autoRejectFake({ uid, email, amount, txCode, ip, source }) {
     return sk;
   });
   invalidateUserDoc(uid, { history: false });
+  sendNotification({ type: 'warning', uid, title: '⚠️ Payment rejected', message: out.step?.text || 'Your payment was rejected.' }).catch(() => {});
   console.warn(`[topup-qr] auto-rejected fake tx code (uid ${uid}, strike ${Math.min(out.count, 3)}/3)`);
   // looks identical to a normal submit; `autoRejected` is for the Telegram bot only and is never sent to the website
   return { ok: true, reqId, status: 'PENDING', autoRejected: { count: out.count, step: out.step } };
