@@ -25,11 +25,12 @@ export function catalogFind(sku, role = 'user') {
 // src by SRT X CHEATS. Copy right SRT X CHEATS
 }
 
+// prices are always whole paisa: 11.7383638 -> 11.74
+const to2 = (v) => (v == null || v === '' || !Number.isFinite(Number(v)) ? v : Math.round(Number(v) * 100) / 100);
 export function tierPrice(p, role) {
-  if (role === 'pro_reseller') return p.priceProReseller ?? p.priceReseller ?? p.price;
-  if (role === 'reseller') return p.priceReseller ?? p.price;
-  // src by SRT X CHEATS. Copy right SRT X CHEATS
-  return p.price;
+  if (role === 'pro_reseller') return to2(p.priceProReseller ?? p.priceReseller ?? p.price);
+  if (role === 'reseller') return to2(p.priceReseller ?? p.price);
+  return to2(p.price);
 }
 
 function applyCustomRole(p, role) {
