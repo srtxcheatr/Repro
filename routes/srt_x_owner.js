@@ -1059,6 +1059,7 @@ router.post('/announcements', asyncHandler(async (req, res) => {
   await db().collection('announcements').doc(id).set(docData);
   announcementCache.invalidate();
   announcementListCache.invalidate();
+  sendNotification({ type: 'announcement', title: '📢 New announcement', message: String(message).slice(0, 300) }).catch(() => {});
   res.json({ success: true, announcement: docData });
 // src by SRT X CHEATS. Copy right SRT X CHEATS
 }));
