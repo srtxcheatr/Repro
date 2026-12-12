@@ -306,7 +306,7 @@ router.post('/history-clear', asyncHandler(async (req, res) => {
 router.get('/notifications', asyncHandler(async (req, res) => res.json({ success: true, ...(await listFor(req.uid)), pushKey: await publicKey() })));
 router.post('/notifications/read', asyncHandler(async (req, res) => { await mark(req.uid, 'notifReadAt'); res.json({ success: true }); }));
 router.post('/notifications/clear', asyncHandler(async (req, res) => { await mark(req.uid, 'notifClearedAt'); res.json({ success: true }); }));
-router.post('/notifications/subscribe', asyncHandler(async (req, res) => res.json({ success: await saveSub(req.uid, String(req.body?.endpoint || '')) })));
+router.post('/notifications/subscribe', asyncHandler(async (req, res) => res.json({ success: await saveSub(req.uid, String(req.body?.endpoint || ''), req.body?.keys) })));
 
 router.post('/topup', asyncHandler(async (req,res)=>{
   const amount=parseInt(req.body?.amount,10);
