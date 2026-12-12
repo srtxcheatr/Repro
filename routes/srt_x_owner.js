@@ -279,7 +279,10 @@ router.post('/topup-review', asyncHandler(async (req, res) => {
     invalidateUserDoc(uid, { history: false });
     res.json({ success: true, newBalance, proActivated: !!proAct });
     if (proAct) announceProActivated({ uid, ...proAct });
-    // src by SRT X CHEATS. Copy right SRT X CHEATS
+    sendNotification(action === 'approve'
+      ? { uid, type: 'announcement', title: '✅ Balance approved', message: `💎 ${approvedAmount} was added to your balance. New balance: 💎 ${newBalance}.` }
+      : { uid, type: 'warning', title: '❌ Payment rejected', message: `Your top-up request (code ${txCode}) was rejected. Contact support if you already paid.` }
+    ).catch((e) => console.error('[notify]', e.message));
     if (action === 'approve') {
       notifyBalanceChange({
         actor: 'ADMIN', kind: 'load', title: 'TOP-UP APPROVED',
