@@ -1003,6 +1003,27 @@ router.post('/notify', asyncHandler(async (req, res) => {
   res.json({ success: true });
 }));
 
+// One-time cleanup: round every stored balance to 2 decimals (0.99999999999449 -> 1).
+router.post('/fix-balances', asyncHandler(async (req, res) => {
+  let fixed = 0, last = null;
+  for (;;) {
+    let q = db().collection('users').orderBy('__name__').limit(400);
+    if (last) q = q.startAfter(last);
+    const snap = await q.get();
+    if (snap.empty) break;
+    const batch = db().batch();
+    snap.docs.forEach((d) => {
+      const b = d.data().balance;
+      if (typeof b === 'number' && Math.round(b * 100) / 100 !== b) { batch.update(d.ref, { balance: Math.round(b * 100) / 100 }); fixed++; }
+    });
+    await batch.commit();
+    last = snap.docs[snap.docs.length - 1];
+    if (snap.size < 400) break;
+  }
+  invalidateAllUserDocs?.();
+  res.json({ success: true, fixed });
+}));
+
 router.get('/sales-24h', asyncHandler(async (req, res) => {
   res.json({ success: true, ...(await salesLast24h()) });
 }));
