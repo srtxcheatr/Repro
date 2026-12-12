@@ -517,7 +517,7 @@ router.post('/launch', rateLimit({ windowMs: 60_000, max: 6, name: 'glory-launch
       // src by SRT X CHEATS. Copy right SRT X CHEATS
       if (balance < price) return { ok: false, balance };
       tx.set(userRef, {
-        balance: balance - price,
+        balance: Math.round((balance - price) * 100) / 100,
         totalSpent: admin.firestore.FieldValue.increment(price),
       }, { merge: true });
       // src by SRT X CHEATS. Copy right SRT X CHEATS

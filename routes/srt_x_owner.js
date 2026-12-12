@@ -121,7 +121,7 @@ router.post('/set-role', asyncHandler(async (req, res) => {
 
 router.post('/adjust-balance', asyncHandler(async (req, res) => {
   const uid = String(req.body?.uid || '').trim();
-  const amount = parseInt(req.body?.amount, 10);
+  const amount = Math.round(Number(req.body?.amount) * 100) / 100;
   const direction = String(req.body?.direction || 'add');
   // src by SRT X CHEATS. Copy right SRT X CHEATS
   const note = String(req.body?.note || '').trim();
@@ -145,7 +145,7 @@ router.post('/adjust-balance', asyncHandler(async (req, res) => {
       const snap = await tx.get(userRef);
       const current = snap.exists ? Number(snap.data().balance || 0) : 0;
       const delta = direction === 'add' ? amount : -amount;
-      const updated = current + delta;
+      const updated = Math.round((current + delta) * 100) / 100;
       if (updated < 0) throw new Error('That would take the balance negative');
 // src by SRT X CHEATS. Copy right SRT X CHEATS
 
@@ -531,19 +531,19 @@ router.post('/products/:sku/edit', asyncHandler(async (req, res) => {
   }
   if (req.body?.price !== undefined) {
     // src by SRT X CHEATS. Copy right SRT X CHEATS
-    const v = Number(req.body.price);
+    const v = Math.round(Number(req.body.price) * 100) / 100;
     if (!v || v <= 0) return res.status(400).json({ success: false, error: 'User price must be a positive number' });
     fields.price = v;
   }
   if (req.body?.priceReseller !== undefined) {
     // src by SRT X CHEATS. Copy right SRT X CHEATS
-    const v = Number(req.body.priceReseller);
+    const v = Math.round(Number(req.body.priceReseller) * 100) / 100;
     if (!v || v <= 0) return res.status(400).json({ success: false, error: 'Reseller price must be a positive number' });
     fields.priceReseller = v;
   }
   if (req.body?.priceProReseller !== undefined) {
     // src by SRT X CHEATS. Copy right SRT X CHEATS
-    const v = Number(req.body.priceProReseller);
+    const v = Math.round(Number(req.body.priceProReseller) * 100) / 100;
     if (!v || v <= 0) return res.status(400).json({ success: false, error: 'Pro reseller price must be a positive number' });
     fields.priceProReseller = v;
   }
@@ -712,10 +712,10 @@ router.get('/products/whatsapp', asyncHandler(async (req, res) => {
 router.post('/products/create-whatsapp', asyncHandler(async (req, res) => {
   const image = String(req.body?.image || '').trim();
   const name = String(req.body?.name || '').trim();
-  const price = Number(req.body?.price);
+  const price = Math.round(Number(req.body?.price) * 100) / 100;
   // src by SRT X CHEATS. Copy right SRT X CHEATS
-  const priceReseller = req.body?.priceReseller !== undefined && req.body?.priceReseller !== '' ? Number(req.body.priceReseller) : price;
-  const priceProReseller = req.body?.priceProReseller !== undefined && req.body?.priceProReseller !== '' ? Number(req.body.priceProReseller) : priceReseller;
+  const priceReseller = req.body?.priceReseller !== undefined && req.body?.priceReseller !== '' ? Math.round(Number(req.body.priceReseller) * 100) / 100 : price;
+  const priceProReseller = req.body?.priceProReseller !== undefined && req.body?.priceProReseller !== '' ? Math.round(Number(req.body.priceProReseller) * 100) / 100 : priceReseller;
   const whatsappNumber = String(req.body?.whatsappNumber || '').replace(/[^\d]/g, '');
   const whatsappMessage = String(req.body?.whatsappMessage || '').trim().slice(0, 400);
   const viewDetails = String(req.body?.viewDetails || '').trim().slice(0, 1000);
@@ -756,19 +756,19 @@ router.post('/products/whatsapp/:id/edit', asyncHandler(async (req, res) => {
   }
   if (req.body?.price !== undefined) {
     // src by SRT X CHEATS. Copy right SRT X CHEATS
-    const v = Number(req.body.price);
+    const v = Math.round(Number(req.body.price) * 100) / 100;
     if (!v || v <= 0) return res.status(400).json({ success: false, error: 'User price must be a positive number' });
     fields.price = v;
   }
   if (req.body?.priceReseller !== undefined) {
     // src by SRT X CHEATS. Copy right SRT X CHEATS
-    const v = Number(req.body.priceReseller);
+    const v = Math.round(Number(req.body.priceReseller) * 100) / 100;
     if (!v || v <= 0) return res.status(400).json({ success: false, error: 'Reseller price must be a positive number' });
     fields.priceReseller = v;
   }
   if (req.body?.priceProReseller !== undefined) {
     // src by SRT X CHEATS. Copy right SRT X CHEATS
-    const v = Number(req.body.priceProReseller);
+    const v = Math.round(Number(req.body.priceProReseller) * 100) / 100;
     if (!v || v <= 0) return res.status(400).json({ success: false, error: 'Pro reseller price must be a positive number' });
     fields.priceProReseller = v;
   }
@@ -801,9 +801,9 @@ router.get('/products/shopsrc', asyncHandler(async (req, res) => {
 router.post('/products/create-shopsrc', asyncHandler(async (req, res) => {
   const image = String(req.body?.image || '').trim();
   const name = String(req.body?.name || '').trim().slice(0, 80);
-  const price = Number(req.body?.price);
-  const priceReseller = req.body?.priceReseller !== undefined && req.body?.priceReseller !== '' ? Number(req.body.priceReseller) : price;
-  const priceProReseller = req.body?.priceProReseller !== undefined && req.body?.priceProReseller !== '' ? Number(req.body.priceProReseller) : priceReseller;
+  const price = Math.round(Number(req.body?.price) * 100) / 100;
+  const priceReseller = req.body?.priceReseller !== undefined && req.body?.priceReseller !== '' ? Math.round(Number(req.body.priceReseller) * 100) / 100 : price;
+  const priceProReseller = req.body?.priceProReseller !== undefined && req.body?.priceProReseller !== '' ? Math.round(Number(req.body.priceProReseller) * 100) / 100 : priceReseller;
   const features = parseFeatures(req.body?.features);
   if (!/^https:\/\//i.test(image)) return res.status(400).json({ success: false, error: 'Image link must start with https:// (postimage / imgbb link)' });
   if (!name) return res.status(400).json({ success: false, error: 'Product name is required' });

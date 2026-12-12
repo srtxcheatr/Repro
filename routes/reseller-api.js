@@ -135,7 +135,7 @@ async function processBuy(auth, body) {
   }
 
   // src by SRT X CHEATS. Copy right SRT X CHEATS
-  const unitPrice = product.price;
+  const unitPrice = Math.round(Number(product.price) * 100) / 100;
   if (!Number.isFinite(unitPrice) || unitPrice <= 0) {
     console.error(`[reseller-api] bad price for sku=${product.sku}: ${product.price}`);
     return fail(500, 'PRICE_ERROR', 'This product is not priced correctly. Please contact support.');
@@ -228,7 +228,7 @@ async function processBuy(auth, body) {
     const delivered = keys.length;
     const failed = quantity - delivered;
     const fresh = delivered ? await findCustomProductFresh(product.sku, priceRole).catch(() => null) : null;
-    const livePrice = Number(fresh?.price) > 0 ? Number(fresh.price) : unitPrice;
+    const livePrice = Number(fresh?.price) > 0 ? Math.round(Number(fresh.price) * 100) / 100 : unitPrice;
     const charged = round2(delivered * livePrice);
     const refund = round2(total - charged); // negative = price went up, take the difference
     // src by SRT X CHEATS. Copy right SRT X CHEATS

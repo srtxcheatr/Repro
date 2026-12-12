@@ -104,7 +104,7 @@ router.post('/checkout/start', asyncHandler(async (req, res) => {
 
     // src by SRT X CHEATS. Copy right SRT X CHEATS
     let roleProduct = catalogFind(sku, role) || await findCustomProductFresh(sku, role) || product;
-    const realPrice = Number(roleProduct.price);
+    const realPrice = Math.round(Number(roleProduct.price) * 100) / 100;
 
     if (balance < realPrice) {
       const strikes = Number(userData.lowBalanceStrikes || 0) + 1;
@@ -223,7 +223,7 @@ async function runCheckoutJob(jobId, uid, email, sku, buyerName, buyerWa, androi
       throw new Error('Unknown product');
     }
     // src by SRT X CHEATS. Copy right SRT X CHEATS
-    realPrice = Number(product.price);
+    realPrice = Math.round(Number(product.price) * 100) / 100;
 
     const liveStatus = await getMaintenanceForSku(sku);
     if (product.maintenance || liveStatus.maintenance) {
@@ -280,7 +280,7 @@ async function runCheckoutJob(jobId, uid, email, sku, buyerName, buyerWa, androi
           bought = await fetchRealKey(sku, product, androidId);
           fresh = await findCustomProductFresh(sku, role).catch(() => null);
           // charge the live price, even if the balance goes below zero (key is already bought)
-          if (Number(fresh?.price) > 0) realPrice = Number(fresh.price);
+          if (Number(fresh?.price) > 0) realPrice = Math.round(Number(fresh.price) * 100) / 100;
         }
         key = bought;
       }

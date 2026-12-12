@@ -87,7 +87,7 @@ router.post('/buy', asyncHandler(async (req, res) => {
       };
       const history = Array.isArray(u.purchaseHistory) ? [...u.purchaseHistory, entry] : [entry];
       tx.set(userRef, {
-        balance: balance - price, purchaseHistory: history,
+        balance: Math.round((balance - price) * 100) / 100, purchaseHistory: history,
         totalSpent: admin.firestore.FieldValue.increment(price),
       }, { merge: true });
       tx.set(orderRef, {
