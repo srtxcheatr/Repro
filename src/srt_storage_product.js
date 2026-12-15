@@ -6,41 +6,57 @@ import { db } from './firebase.js';
 // src by SRT X CHEATS. Copy right SRT X CHEATS
 import { cachedLoader, TTL } from './cache.js';
 import { DEFAULT_FEATURES } from './shopSrc.js';
+import { resellerFromPro, cleanProfitPercent, subSplit, r2 } from './pricing.js';
 
 export { CATALOG, CATALOG_RESELLER, CATALOG_PRO };
 
-export function catalogFind(sku, role = 'user') {
-  // src by SRT X CHEATS. Copy right SRT X CHEATS
+export function catalogFind(sku, role = 'user', opts = {}) {
   let p;
-  if (role === 'pro_reseller') {
+  if (role === 'pro_reseller' || role === 'sub_reseller') {
     p = CATALOG_PRO[sku] ?? CATALOG_RESELLER[sku] ?? CATALOG[sku] ?? null;
+    if (p && role === 'sub_reseller') {
+      const pct = cleanProfitPercent(opts.profitPercent);
+      return pct == null ? { ...p, price: to2(CATALOG[sku]?.price ?? p.price) } : { ...p, price: subSplit(p.price, pct).price, proBasePrice: r2(p.price) };
+    }
   } else if (role === 'reseller') {
     p = CATALOG_RESELLER[sku] ?? CATALOG[sku] ?? null;
-  // src by SRT X CHEATS. Copy right SRT X CHEATS
   } else {
     p = CATALOG[sku] ?? null;
   }
   if (p) return p;
-  return applyCustomRole(customProductCache[sku], role);
-// src by SRT X CHEATS. Copy right SRT X CHEATS
+  return applyCustomRole(customProductCache[sku], role, opts);
 }
 
 // prices are always whole paisa: 11.7383638 -> 11.74
 const to2 = (v) => (v == null || v === '' || !Number.isFinite(Number(v)) ? v : Math.round(Number(v) * 100) / 100);
-export function tierPrice(p, role) {
+export function tierPrice(p, role, opts = {}) {
+  const pro = Number(p.priceProReseller);
   if (role === 'pro_reseller') return to2(p.priceProReseller ?? p.priceReseller ?? p.price);
-  if (role === 'reseller') return to2(p.priceReseller ?? p.price);
+  if (role === 'reseller') {
+    if (pro > 0) {
+      const derived = resellerFromPro(pro);                       // new rule: pro x2 / +80% / +60%
+      const user = Number(p.price);
+      return to2(user > 0 ? Math.min(derived, user) : derived);   // a reseller never pays more than a plain user
+    }
+    return to2(p.priceReseller ?? p.price);
+  }
+  if (role === 'sub_reseller') {
+    const pct = cleanProfitPercent(opts.profitPercent);
+    if (pct == null) return to2(p.price);                          // unknown margin: safest is the user price
+    return subSplit(tierPrice(p, 'pro_reseller'), pct).price;
+  }
   return to2(p.price);
 }
 
-function applyCustomRole(p, role) {
+function applyCustomRole(p, role, opts = {}) {
   if (!p) return null;
-  // src by SRT X CHEATS. Copy right SRT X CHEATS
-  return { ...p, price: tierPrice(p, role) };
+  const out = { ...p, price: tierPrice(p, role, opts) };
+  if (role === 'sub_reseller' && cleanProfitPercent(opts.profitPercent) != null) out.proBasePrice = tierPrice(p, 'pro_reseller');
+  return out;
 }
 
 export function catalogForRole(role = 'user') {
-  if (role === 'pro_reseller') return { ...CATALOG_RESELLER, ...CATALOG_PRO };
+  if (role === 'pro_reseller' || role === 'sub_reseller') return { ...CATALOG_RESELLER, ...CATALOG_PRO };
   // src by SRT X CHEATS. Copy right SRT X CHEATS
   return role === 'reseller' ? CATALOG_RESELLER : CATALOG;
 }
@@ -147,10 +163,10 @@ export function invalidateCustomProductCache() {
 }
 
 // src by SRT X CHEATS. Copy right SRT X CHEATS
-export async function findCustomProductFresh(sku, role = 'user') {
+export async function findCustomProductFresh(sku, role = 'user', opts = {}) {
   if (!sku) return null;
   const snap = await db().collection('customProducts').doc(sku).get();
-  return snap.exists ? applyCustomRole(snap.data(), role) : null;
+  return snap.exists ? applyCustomRole(snap.data(), role, opts) : null;
 }
 // src by SRT X CHEATS. Copy right SRT X CHEATS
 
@@ -235,13 +251,19 @@ export function adjustCustomStock(sku, delta) {
   });
 }
 
-export async function getLiveCatalog(role = 'user') {
+export async function getLiveCatalog(role = 'user', opts = {}) {
   let base = { ...catalogForRole(role) };
+  if (role === 'sub_reseller') {   // static entries: show the sub's marked-up price
+    for (const [k, p] of Object.entries(base)) {
+      const pct = cleanProfitPercent(opts.profitPercent);
+      base[k] = pct == null ? { ...p, price: to2(CATALOG[k]?.price ?? p.price) } : { ...p, price: subSplit(p.price, pct).price };
+    }
+  }
 
   try {
     // src by SRT X CHEATS. Copy right SRT X CHEATS
     const custom = await refreshCustomProducts();
-    for (const [sku, p] of Object.entries(custom)) base[sku] = withStock(applyCustomRole(p, role));
+    for (const [sku, p] of Object.entries(custom)) base[sku] = withStock(applyCustomRole(p, role, opts));
   } catch (e) {
     console.error('[catalog] custom products unavailable, showing static catalog only:', e);
   }
@@ -250,7 +272,7 @@ export async function getLiveCatalog(role = 'user') {
   try {
     const whatsapp = await refreshWhatsappProducts();
     for (const [id, p] of Object.entries(whatsapp)) {
-      base[id] = { ...applyCustomRole(p, role), type: 'whatsapp', row: p.name, name: p.name };
+      base[id] = { ...applyCustomRole(p, role, opts), type: 'whatsapp', row: p.name, name: p.name };
     // src by SRT X CHEATS. Copy right SRT X CHEATS
     }
   } catch (e) {
@@ -261,7 +283,7 @@ export async function getLiveCatalog(role = 'user') {
     const shop = await shopSrcProducts.get();
     for (const [id, p] of Object.entries(shop)) {
       base[id] = {
-        ...applyCustomRole(p, role), type: 'shopsrc', row: p.name, name: p.name, pinned: true,
+        ...applyCustomRole(p, role, opts), type: 'shopsrc', row: p.name, name: p.name, pinned: true,
         features: Array.isArray(p.features) && p.features.length ? p.features : DEFAULT_FEATURES,
       };
     }
@@ -298,7 +320,7 @@ export async function getLiveCatalog(role = 'user') {
       ...(o.name !== undefined ? { name: o.name } : {}),
       ...(o.duration !== undefined ? { duration: o.duration } : {}),
       ...(o.pid !== undefined ? { pid: o.pid } : {}),
-      ...(o.price !== undefined ? { price: tierPrice(o, role) } : {}),
+      ...(o.price !== undefined ? { price: tierPrice(o, role, opts) } : {}),
     };
   // src by SRT X CHEATS. Copy right SRT X CHEATS
   }
