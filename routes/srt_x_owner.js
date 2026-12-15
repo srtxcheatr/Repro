@@ -29,6 +29,7 @@ import { listBots, createBot, updateBot, deleteBot } from '../src/leaderboardBot
 import { ROLES, depositUpdate, roleChangeUpdate, proPublicState } from '../src/proTier.js';
 import { announceProActivated } from '../src/proReseller.js';
 import { uploadImage } from '../src/imgbb.js';
+import { createManagedAccount, resetPassword, setLoginDisabled } from '../src/managedAccounts.js';
 import { MAX_KEYS_PER_ADD, cleanKeys, addKeys, listKeys, removeKey, deleteAllKeys } from '../src/stockKeys.js';
 
 const router = express.Router();
@@ -1370,6 +1371,48 @@ router.post('/api-clients/:uid/revoke', asyncHandler(async (req, res) => {
   // src by SRT X CHEATS. Copy right SRT X CHEATS
   await ref.delete();
   res.json({ success: true, uid });
+}));
+
+// ───────────── PRO / SUB accounts with username + password (Pro login) ─────────────
+router.get('/pro-accounts', asyncHandler(async (req, res) => {
+  const q = await db().collection('users').where('managed', '==', true).limit(500).get();
+  const logins = new Map();
+  await Promise.all(q.docs.map(async (x) => {
+    const n = x.data().loginName;
+    if (n) { const l = await db().collection('proLogins').doc(n).get(); logins.set(x.id, l.exists ? l.data() : {}); }
+  }));
+  const accounts = q.docs.map((x) => {
+    const u = x.data(), l = logins.get(x.id) || {};
+    return { uid: x.id, username: u.loginName || '', name: u.profileName || '', role: u.role, parentUid: u.parentUid || '', ownerUid: u.ownerUid || '',
+      balance: Number(u.balance || 0), keys: Number(u.totalKeysBought || 0), percent: u.role === 'sub_reseller' ? Number(u.profitPercent || 0) : null,
+      disabled: !!l.disabled, lastLoginAt: l.lastLoginAt || '', createdAt: u.createdAt || '', via: u.createdVia || '' };
+  }).sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+  res.json({ success: true, accounts });
+}));
+
+router.post('/pro-accounts/create', asyncHandler(async (req, res) => {
+  const balance = Number(req.body?.balance || 0);
+  if (!Number.isFinite(balance) || balance < 0 || balance > 1e7) return res.status(400).json({ success: false, error: 'Starting balance is not valid.' });
+  try {
+    const a = await createManagedAccount({ kind: 'pro', username: req.body?.username, password: req.body?.password, name: String(req.body?.name || '').trim(), balance, createdBy: 'admin' });
+    res.json({ success: true, ...a, balance });
+  } catch (e) {
+    if (e && e.message === 'USERNAME_TAKEN') return res.status(409).json({ success: false, error: 'That username is already taken.' });
+    if (e && e.status === 400) return res.status(400).json({ success: false, error: e.message });
+    throw e;
+  }
+}));
+
+router.post('/pro-accounts/reset-password', asyncHandler(async (req, res) => {
+  const c = await resetPassword(String(req.body?.uid || ''));
+  if (!c) return res.status(404).json({ success: false, error: 'Account not found.' });
+  res.json({ success: true, ...c });
+}));
+
+router.post('/pro-accounts/disable', asyncHandler(async (req, res) => {
+  const ok = await setLoginDisabled(String(req.body?.uid || ''), !!req.body?.disabled);
+  if (!ok) return res.status(404).json({ success: false, error: 'Account not found.' });
+  res.json({ success: true, disabled: !!req.body?.disabled });
 }));
 
 router.get('/api-orders', asyncHandler(async (req, res) => {

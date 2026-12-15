@@ -1,5 +1,5 @@
 // src by SRT X CHEATS. Copy right SRT X CHEATS
-import { payCashback } from '../src/referral.js';
+import { r2 } from '../src/pricing.js';
 import express from 'express';
 import crypto from 'crypto';
 import admin from 'firebase-admin';
@@ -103,7 +103,8 @@ router.post('/checkout/start', asyncHandler(async (req, res) => {
     }
 
     // src by SRT X CHEATS. Copy right SRT X CHEATS
-    let roleProduct = catalogFind(sku, role) || await findCustomProductFresh(sku, role) || product;
+    const opts = { profitPercent: userData.profitPercent };
+    let roleProduct = catalogFind(sku, role, opts) || await findCustomProductFresh(sku, role, opts) || product;
     const realPrice = Math.round(Number(roleProduct.price) * 100) / 100;
 
     if (balance < realPrice) {
@@ -209,21 +210,27 @@ async function runCheckoutJob(jobId, uid, email, sku, buyerName, buyerWa, androi
   let role = 'user';
   let product = null;
   let realPrice = 0;
+  let parentUid = '';
+  let proBase = 0;          // sub reseller: the PRO price that belongs to the dashboard owner
+  let opts = {};
 
   // src by SRT X CHEATS. Copy right SRT X CHEATS
   try {
     const roleSnap = await userRef.get();
     role = roleSnap.exists ? (roleSnap.data().role || 'user') : 'user';
-    product = catalogFind(sku, role);
+    if (role === 'sub_reseller') parentUid = String(roleSnap.data().parentUid || '');
+    opts = { profitPercent: roleSnap.exists ? roleSnap.data().profitPercent : undefined };
+    product = catalogFind(sku, role, opts);
     if (!product) {
       // src by SRT X CHEATS. Copy right SRT X CHEATS
-      product = await findCustomProductFresh(sku, role);
+      product = await findCustomProductFresh(sku, role, opts);
     }
     if (!product) {
       throw new Error('Unknown product');
     }
     // src by SRT X CHEATS. Copy right SRT X CHEATS
     realPrice = Math.round(Number(product.price) * 100) / 100;
+    proBase = Number(product.proBasePrice) || 0;
 
     const liveStatus = await getMaintenanceForSku(sku);
     if (product.maintenance || liveStatus.maintenance) {
@@ -259,6 +266,8 @@ async function runCheckoutJob(jobId, uid, email, sku, buyerName, buyerWa, androi
     let fresh = null;
     const result = await db().runTransaction(async (tx) => {
       const snap = await tx.get(userRef);
+      const parentRef = role === 'sub_reseller' && parentUid ? db().collection('users').doc(parentUid) : null;
+      const parentSnap = parentRef ? await tx.get(parentRef) : null;   // all reads happen before any write
       const currentBalance = snap.exists ? Number(snap.data().balance || 0) : 0;
 // src by SRT X CHEATS. Copy right SRT X CHEATS
 
@@ -278,9 +287,9 @@ async function runCheckoutJob(jobId, uid, email, sku, buyerName, buyerWa, androi
       } else {
         if (!bought) {
           bought = await fetchRealKey(sku, product, androidId);
-          fresh = await findCustomProductFresh(sku, role).catch(() => null);
+          fresh = await findCustomProductFresh(sku, role, opts).catch(() => null);
           // charge the live price, even if the balance goes below zero (key is already bought)
-          if (Number(fresh?.price) > 0) realPrice = Math.round(Number(fresh.price) * 100) / 100;
+          if (Number(fresh?.price) > 0) { realPrice = Math.round(Number(fresh.price) * 100) / 100; proBase = Number(fresh.proBasePrice) || proBase; }
         }
         key = bought;
       }
@@ -298,21 +307,36 @@ async function runCheckoutJob(jobId, uid, email, sku, buyerName, buyerWa, androi
       purchaseHistory.push(historyEntry);
 
       if (taken) taken.consume();
+      // SUB RESELLER: the pro price stays with the dashboard owner, the pro's margin goes to the pro.
+      let profit = 0;
+      if (parentRef && proBase > 0 && realPrice > proBase) {
+        const pd = parentSnap && parentSnap.exists ? parentSnap.data() : null;
+        if (pd && pd.role === 'pro_reseller') {
+          profit = r2(realPrice - proBase);
+          const pAfter = r2(Number(pd.balance || 0) + profit);
+          const subName = snap.data().profileName || snap.data().loginName || 'sub reseller';
+          tx.set(parentRef, {
+            balance: pAfter, subEarnings: r2(Number(pd.subEarnings || 0) + profit),
+            adminLog: [...(pd.adminLog || []), { delta: profit, note: `Sub reseller profit - ${subName} bought ${product.name} ${product.duration || ''} (paid ${realPrice}, base ${proBase}, ${snap.data().profitPercent}%)`, resultingBalance: pAfter, at: new Date().toISOString() }],
+          }, { merge: true });
+        }
+      }
       tx.set(userRef, {
+        ...(profit ? { profitGenerated: r2(Number(snap.data().profitGenerated || 0) + profit) } : {}),
         balance: newBalance, purchaseHistory,
         // src by SRT X CHEATS. Copy right SRT X CHEATS
         totalKeysBought: admin.firestore.FieldValue.increment(1),
         totalSpent: admin.firestore.FieldValue.increment(realPrice),
       }, { merge: true });
-      return { key, newBalance, currentBalance, entry: historyEntry };
+      return { key, newBalance, currentBalance, entry: historyEntry, profit };
     // src by SRT X CHEATS. Copy right SRT X CHEATS
     });
     // The key is already paid for and saved at this point - a cache hiccup must never turn
     // a successful purchase into "Purchase rejected" or skip the success alert below.
-    try { if (product.stockMode) adjustCustomStock(sku, -1); invalidateUserDoc(uid); leaderboardCache.invalidate(); } catch (e) { console.error('[purchase] cache invalidate failed', e?.message || e); }
+    try { if (product.stockMode) adjustCustomStock(sku, -1); invalidateUserDoc(uid); if (result.profit && parentUid) invalidateUserDoc(parentUid, { history: false, balance: true }); leaderboardCache.invalidate(); } catch (e) { console.error('[purchase] cache invalidate failed', e?.message || e); }
 
-    await logSale({ sku, product, role, total: realPrice, costNpr: fresh?.costNpr, keys: [result.key] });
-    payCashback(uid, realPrice, product.name);   // 5% to the referrer (fire and forget, never blocks the key)
+    // owner revenue: for a sub reseller only the pro price counts (the margin belongs to the pro)
+    await logSale({ sku, product, role: role === 'sub_reseller' ? 'pro_reseller' : role, total: realPrice - (result.profit || 0), costNpr: fresh?.costNpr, keys: [result.key] });
 
     setJob(jobId, { percent: 100, label: 'Delivered!', done: true, success: true, key: result.key, newBalance: result.newBalance, entry: result.entry });
 // src by SRT X CHEATS. Copy right SRT X CHEATS

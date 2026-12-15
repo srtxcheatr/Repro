@@ -24,7 +24,6 @@ import { isResellerTier, proPublicState, RESELLER_MIN_DEPOSIT, PRO_MIN_DEPOSIT, 
 // src by SRT X CHEATS. Copy right SRT X CHEATS
 import { createQrTopup, validateTxCode } from '../src/topupQr.js';
 import { depositBotConfigured, createDepositLink } from '../src/depositBot.js';
-import { attachReferral } from '../src/referral.js';
 import { PRO_PACKAGES } from '../src/diamonds.js';
 
 // src by SRT X CHEATS. Copy right SRT X CHEATS
@@ -68,7 +67,6 @@ router.post('/init', asyncHandler(async (req, res) => {
   const userRef = db().collection('users').doc(req.uid);
   const snap = await userRef.get();
   const isNewUser = !snap.exists;
-  let refResult = { ok: false };
 
   if (isNewUser) {
     // src by SRT X CHEATS. Copy right SRT X CHEATS
@@ -79,7 +77,6 @@ router.post('/init', asyncHandler(async (req, res) => {
     if (tiktokUser) data.tiktokUser = tiktokUser;
     // src by SRT X CHEATS. Copy right SRT X CHEATS
     await userRef.set(data, { merge: true });
-    refResult = await attachReferral(req.uid, req.body?.refCode);
   } else {
     const patch = {};
     const cur = snap.data();
@@ -90,14 +87,10 @@ router.post('/init', asyncHandler(async (req, res) => {
     if (tiktokName && !cur.tiktokName) patch.tiktokName = tiktokName;
     if (tiktokUser && !cur.tiktokUser) patch.tiktokUser = tiktokUser;
     if (Object.keys(patch).length) await userRef.set(patch, { merge: true });
-    // a doc that /balance created a moment before /init, still completely empty, may still join a referrer
-    const fresh = req.body?.refCode && !cur.referredBy && !cur.referredByFormer && (cur.role || 'user') === 'user'
-      && !Number(cur.balance) && !Number(cur.totalKeysBought) && !(cur.topupRequests || []).length && !cur.profileName;
-    if (fresh) refResult = await attachReferral(req.uid, req.body.refCode);
   // src by SRT X CHEATS. Copy right SRT X CHEATS
   }
   invalidateUserDoc(req.uid, { history: false });
-  res.json({ success: true, isNewUser, referred: !!refResult.ok });
+  res.json({ success: true, isNewUser });
 }));
 
 // src by SRT X CHEATS. Copy right SRT X CHEATS
@@ -152,8 +145,8 @@ router.get('/balance', asyncHandler(async (req, res) => {
     email: data.email || req.email,
     role: data.role || 'user',
     proReseller: proPublicState(data),
-    referred: !!data.referredBy,                       // referred accounts do not see the reseller / pro unlock cards
-    refCode: isResellerTier(data.role) ? (data.refCode || '') : '',
+    managed: !!data.managed,                           // username/password (Pro login) account
+    loginName: data.managed ? (data.loginName || '') : '',
     depositPackages: (data.role === 'pro_reseller') ? PRO_PACKAGES : null,   // pro sees the diamond packages, others the old free-amount list
     totalKeysBought: Number(data.totalKeysBought || 0),
     totalSpent: Number(data.totalSpent || 0),
@@ -182,8 +175,8 @@ router.get('/balance', asyncHandler(async (req, res) => {
 router.get('/catalog', asyncHandler(async (req, res) => {
   const snap = await getUserDoc(req.uid);
   const role = snap.exists ? (snap.data.role || 'user') : 'user';
-  // src by SRT X CHEATS. Copy right SRT X CHEATS
-  res.json({ success: true, role, catalog: await getLiveCatalog(role) });
+  const opts = { profitPercent: snap.exists ? snap.data.profitPercent : undefined };   // sub reseller: pro price + the pro's profit %
+  res.json({ success: true, role, catalog: await getLiveCatalog(role, opts) });
 }));
 
 router.post('/profile', asyncHandler(async (req, res) => {
@@ -582,7 +575,6 @@ router.get('/reseller-progress', asyncHandler(async (req, res) => {
   res.json({
     success: true,
     role: data.role || 'user',
-    referred: !!data.referredBy,
     totalKeysBought: Number(data.totalKeysBought || 0),
     balance: Number(data.balance || 0),
     resellerDeposit: RESELLER_MIN_DEPOSIT,
@@ -594,7 +586,7 @@ router.get('/reseller-progress', asyncHandler(async (req, res) => {
 router.get('/pro-reseller', asyncHandler(async (req, res) => {
   const snap = await getUserDoc(req.uid);
   const d = snap.exists ? snap.data : {};
-  res.json({ success: true, role: d.role || 'user', referred: !!d.referredBy, ...proPublicState(d) });
+  res.json({ success: true, role: d.role || 'user', ...proPublicState(d) });
 }));
 
 const lastAvatarUpload = new Map();

@@ -1,5 +1,4 @@
 // src by SRT X CHEATS. Copy right SRT X CHEATS
-import { payCashback } from '../src/referral.js';
 import express from 'express';
 import admin from 'firebase-admin';
 import { asyncHandler } from '../src/asyncHandler.js';
@@ -609,7 +608,6 @@ router.post('/launch', rateLimit({ windowMs: 60_000, max: 6, name: 'glory-launch
     }
 
     telegramNotify(`🤖 <b>Glory launched</b>\n${esc(charged.label)}\nClan: ${esc(clanId)} · ${esc(region.id)} (${esc(role)})\n💎 ${price} → balance ${charged.newBalance}`);
-    payCashback(req.uid, price, 'Glory bot');
     res.json({ success: true, groupId: out.group_id, newBalance: charged.newBalance, group: record });
   // src by SRT X CHEATS. Copy right SRT X CHEATS
   } finally {
