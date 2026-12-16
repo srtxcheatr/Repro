@@ -35,6 +35,8 @@ export function tierPrice(p, role, opts = {}) {
     if (pct == null) return to2(p.price);                          // unknown margin: safest is the user price
     return subSplit(tierPrice(p, 'pro_reseller'), pct).price;
   }
+  // API-synced products (src/priceSync.js): the user price is already final (provider user INR x rate)
+  if (p.apiPriced === true) return to2(p.price);
   // USER (and the removed 'reseller' role): pro price x 3
   if (pro > 0) return userFromPro(pro);
   return to2(p.price);

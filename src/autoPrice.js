@@ -18,7 +18,9 @@ export async function syncFromProvider(sku, data) {
     if (inr > 0) {
       const prices = tierPrices(inr);
       const ref = db().collection('customProducts').doc(sku);
-      if ((await ref.get()).exists) await ref.set(prices, { merge: true });
+      const cur = await ref.get();
+      // products priced by the provider sync (src/priceSync.js) keep their own formula
+      if (cur.exists && cur.data()?.apiPriced !== true) await ref.set(prices, { merge: true });
       const st = db().collection('productStatus').doc(sku);
       if ((await st.get()).data()?.price !== undefined) await st.set(prices, { merge: true });
       invalidateCustomProductCache(); invalidateMaintenanceCache();
