@@ -31,6 +31,8 @@ import { userCors } from './src/firebase.js';
 import { telegramNotify, esc } from './src/telegram.js';
 import { diagnoseGlory, gloryConfigured } from './src/gulaa_bot.js';
 import { rateLimit, securityHeaders, redact, useRealClientIp } from './src/security.js';
+import { getNrpPerUsd } from './src/currency.js';
+import { ipBlockGuard, loadBlocks, blockInfo, blockedBody } from './src/ipBlock.js';
 import { asyncHandler } from './src/asyncHandler.js';
 // src by SRT X CHEATS. Copy right SRT X CHEATS
 import { policyCache } from './src/sharedCaches.js';
@@ -43,6 +45,7 @@ app.set('trust proxy', 1);
 
 app.use(useRealClientIp);
 app.use(securityHeaders);
+app.use(ipBlockGuard);   // 15-minute IP block after a failed pro login: every API call from that IP is refused
 app.use('/api/user/avatar', express.json({ limit: '2mb' }));
 app.use('/api/shopsrc/logo', express.json({ limit: '2mb' }));
 app.use('/api/admin/products/upload-image', express.json({ limit: '2mb' }));
@@ -118,6 +121,25 @@ app.get('/health', (req, res) => {
 // src by SRT X CHEATS. Copy right SRT X CHEATS
 });
 
+// Is MY IP blocked right now? (the website calls this on page load so a block holds on every page)
+app.get('/api/ip-status', userCors, (req, res) => {
+  const b = blockInfo(req.ip);
+  res.setHeader('Cache-Control', 'no-store');
+  res.json(b ? { success: true, blocked: true, until: b.until, serverNow: Date.now(), requestId: b.requestId } : { success: true, blocked: false });
+});
+// Same question for the PHP server (it sends the visitor's IP + the shared SITE_GUARD_KEY).
+app.get('/api/ip-status/check', (req, res) => {
+  const key = process.env.SITE_GUARD_KEY || '';
+  if (!key || req.headers['x-site-key'] !== key) return res.status(404).end();
+  const b = blockInfo(String(req.query.ip || ''));
+  res.setHeader('Cache-Control', 'no-store');
+  res.json(b ? { blocked: true, until: b.until, requestId: b.requestId } : { blocked: false });
+});
+
+app.get('/api/currency', userCors, asyncHandler(async (req, res) => {
+  res.json({ success: true, nrpPerUsd: await getNrpPerUsd(), symbol: '$' });
+}));
+
 app.get('/api/catalog', userCors, asyncHandler(async (req, res) => {
   const catalog = await getLiveCatalog('user');
   // src by SRT X CHEATS. Copy right SRT X CHEATS
@@ -165,6 +187,8 @@ const PORT = process.env.PORT || 3000;
 app.listen(PORT, () => {
   console.log(`srtx-backend listening on port ${PORT}`);
   loadVersions();
+  loadBlocks();
+  getNrpPerUsd({ fresh: true }).catch(() => {});
   registerTopupWebhook().catch(() => {});
   registerPublicWebhook().catch(() => {});
   registerDepositWebhook().catch(() => {});
