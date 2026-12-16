@@ -14,6 +14,7 @@ import { invalidateUserDoc } from '../src/userCache.js';
 import { getMaintenanceForSku, adjustCustomStock } from '../src/srt_storage_product.js';
 import { takeKeys } from '../src/stockKeys.js';
 import { fetchRealKey } from '../src/upstream.js';
+import { refreshForPurchase } from '../src/providerPricing.js';
 import { keyToString } from '../src/apiMatch.js';
 import { authenticateClient, getApiSettings, touchLastUsed, sha256 } from '../src/apiClients.js';
 import { listApiProducts, findApiProduct } from '../src/resellerApiCatalog.js';
@@ -101,6 +102,9 @@ async function processBuy(auth, body) {
     return fail(400, 'INVALID_REQUEST_ID', 'request_id may only use letters, numbers and _ - : . (max 64).');
   }
 
+  // price check first (provider price list -> update this pid's prices), then product lookup, balance check and buy
+  const priceCheck = await refreshForPurchase(pid);
+  if (priceCheck.ok === false) return fail(503, 'PRICE_CHECK_FAILED', priceCheck.error);
   const found = await findApiProduct(pid, durationIn, priceRole);
   // src by SRT X CHEATS. Copy right SRT X CHEATS
   if (found.error === 'NOT_FOUND') {
@@ -112,6 +116,9 @@ async function processBuy(auth, body) {
     return fail(409, 'PRODUCT_UNAVAILABLE', 'This product cannot be ordered through the API right now. Please contact support.');
   }
   const product = found.product;
+  if (product.providerSync === true && !priceCheck.skipped && !priceCheck.stale && (product.providerMissing === true || priceCheck.available === false)) {
+    return fail(409, 'PRODUCT_MAINTENANCE', 'This product is currently under maintenance.');
+  }
 
   const live = await getMaintenanceForSku(product.sku);
   // src by SRT X CHEATS. Copy right SRT X CHEATS

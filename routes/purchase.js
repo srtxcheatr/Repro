@@ -9,6 +9,7 @@ import { db, requireFirebaseUid, userCors } from '../src/firebase.js';
 import { catalogFind, getMaintenanceForSku, findCustomProductFresh, adjustCustomStock } from '../src/srt_storage_product.js';
 import { telegramNotify, telegramFormat } from '../src/telegram.js';
 import { fetchRealKey } from '../src/upstream.js';
+import { refreshForPurchase } from '../src/providerPricing.js';
 import { logSale } from '../src/autoPrice.js';
 import { takeKeyInTx } from '../src/stockKeys.js';
 // src by SRT X CHEATS. Copy right SRT X CHEATS
@@ -227,6 +228,21 @@ async function runCheckoutJob(jobId, uid, email, sku, buyerName, buyerWa, androi
     }
     if (!product) {
       throw new Error('Unknown product');
+    }
+    // PRICE CHECK FIRST: read the provider price list, find this pid, update the price of ALL its durations for every mode,
+    // then work with the fresh price for this buyer's mode. Only after that the balance is checked and the key is bought.
+    if (product.providerSync === true) {
+      setJob(jobId, { percent: 12, label: 'Checking price list...' });
+      const chk = await refreshForPurchase(product.pid);
+      if (chk.ok === false) throw new Error(chk.error);
+      if (!chk.skipped) {
+        setJob(jobId, { percent: 16, label: 'Updating prices...' });
+        const again = await findCustomProductFresh(sku, role, opts);
+        if (!again) throw new Error('Unknown product');
+        product = again;
+        if (!chk.stale && product.providerMissing === true) throw new Error('This duration is currently unavailable. Please try again later.');
+        if (chk.available === false) throw new Error('This product is currently under maintenance.');
+      }
     }
     // src by SRT X CHEATS. Copy right SRT X CHEATS
     realPrice = Math.round(Number(product.price) * 100) / 100;

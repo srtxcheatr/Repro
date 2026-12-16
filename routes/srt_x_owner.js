@@ -30,7 +30,7 @@ import { getNrpPerUsd, setNrpPerUsd } from '../src/currency.js';
 import { ROLES, depositUpdate, roleChangeUpdate, proPublicState } from '../src/proTier.js';
 import { announceProActivated } from '../src/proReseller.js';
 import { uploadImage } from '../src/imgbb.js';
-import { syncNow, readSyncState, listApiProducts, INR_TO_NRP, PRO_TAX_PCT, SYNC_INTERVAL_MS } from '../src/priceSync.js';
+import { fetchPriceList, flatRows, getConfig as getPriceCfg, saveConfig as savePriceCfg, syncNow as syncPricesNow, readSyncState as readPriceSync, buildStoreDocs, tagsFromDevice } from '../src/providerPricing.js';
 import { createManagedAccount, resetPassword, setLoginDisabled } from '../src/managedAccounts.js';
 import { MAX_KEYS_PER_ADD, cleanKeys, addKeys, listKeys, removeKey, deleteAllKeys } from '../src/stockKeys.js';
 
@@ -334,18 +334,6 @@ router.post('/backfill-stats', asyncHandler(async (req, res) => {
   res.json({ success: true, usersUpdated: updated });
 }));
 // src by SRT X CHEATS. Copy right SRT X CHEATS
-
-// ── API product fetch (provider price_list, every 4 hours) ──
-router.get('/price-sync', asyncHandler(async (req, res) => {
-  res.json({ success: true, last: await readSyncState().catch(() => ({})), rate: INR_TO_NRP, proTaxPct: PRO_TAX_PCT, intervalMin: Math.round(SYNC_INTERVAL_MS / 60000) });
-}));
-router.get('/price-sync/products', asyncHandler(async (req, res) => {
-  res.json({ success: true, items: await listApiProducts() });
-}));
-router.post('/price-sync/run', rateLimit({ windowMs: 60_000, max: 6, name: 'price-sync-run' }), asyncHandler(async (req, res) => {
-  const r = await syncNow('manual');
-  res.json({ success: r.ok, ...r });
-}));
 
 router.get('/products', asyncHandler(async (req, res) => {
   const [overrides, liveCatalog] = await Promise.all([getMaintenanceOverrides(), getLiveCatalog('user')]);
@@ -1461,6 +1449,80 @@ router.post('/currency', asyncHandler(async (req, res) => {
   catch (e) { return res.status(400).json({ success: false, error: e.message }); }
   telegramNotify(`💲 <b>Currency rate changed</b>\n1$ = <b>${rate} NRP</b>\nBy ${esc(req.email || 'admin')}`);
   res.json({ success: true, nrpPerUsd: rate });
+}));
+
+// ───────────────────────── PROVIDER PRODUCTS (API fetch) ─────────────────────────
+// Reads the supplier's price_list: id, name, duration, device type, status, price_user, price_reseller, price_pro_inr and the
+// store price (NRP) that is calculated from them automatically. The admin only picks a product, an image and a download link.
+router.get('/provider/products', asyncHandler(async (req, res) => {
+  let list;
+  try { list = await fetchPriceList(); }
+  catch (e) { return res.status(502).json({ success: false, error: String(e.message || e).slice(0, 200) }); }
+  const cfg = await getPriceCfg({ fresh: true });
+  const inStore = await db().collection('customProducts').where('providerSync', '==', true).get();
+  const added = {};
+  inStore.forEach((d) => { const x = d.data(); (added[x.pid] = added[x.pid] || []).push(x.apiDuration || x.duration); });
+  const products = list.products.map((p) => ({
+    id: p.productId, name: p.name, status: p.available ? 'active' : (p.maintenance ? 'maintenance' : p.status), device_type: p.deviceType,
+    game_name: p.gameName, link: p.link, image: p.image, inStore: added[p.productId] || [],
+    suggestedTags: tagsFromDevice(p.deviceType, p.name),
+    durations: flatRows([p], cfg).map((r) => ({ duration: r.duration, price_user: r.price_user, price_reseller: r.price_reseller, price_pro_inr: r.price_pro_inr, price: r.price })),
+  }));
+  res.json({ success: true, config: cfg, creditRate: list.creditRate, fetchedAt: list.at, products });
+}));
+
+router.post('/provider/add', asyncHandler(async (req, res) => {
+  const pid = String(req.body?.productId || '').trim();
+  const row = String(req.body?.name || '').trim();
+  const image = String(req.body?.image || '').trim();
+  if (!pid) return res.status(400).json({ success: false, error: 'Pick a provider product' });
+  if (!image) return res.status(400).json({ success: false, error: 'Choose an image (upload from gallery or paste a link)' });
+  let downloadLink;
+  try { downloadLink = normalizeUrlField(req.body?.downloadLink, 'Download link', { maxLen: 500 }); }
+  catch (e) { if (e instanceof RuleError) return res.status(e.status).json({ success: false, error: e.message }); throw e; }
+
+  let list;
+  try { list = await fetchPriceList({ maxAgeMs: 30_000 }); }
+  catch (e) { return res.status(502).json({ success: false, error: String(e.message || e).slice(0, 200) }); }
+  const prov = list.products.find((p) => p.productId === pid);
+  if (!prov) return res.status(404).json({ success: false, error: `Product ${pid} is not on the provider list` });
+
+  const cfg = await getPriceCfg({ fresh: true });
+  const tags = normalizeTags(req.body?.tags);
+  const finalTags = tags.length ? tags : normalizeTags(tagsFromDevice(prov.deviceType, prov.name));
+  if (!finalTags.length) return res.status(400).json({ success: false, error: `Select at least one tag (${VALID_TAGS.join(', ')})` });
+
+  const wanted = Array.isArray(req.body?.durations) ? req.body.durations.map(String) : [];
+  let built;
+  try { built = buildStoreDocs({ prov, durations: wanted, row: row || prov.name, image, downloadLink, tags: finalTags, cfg }); }
+  catch (e) { return res.status(400).json({ success: false, error: e.message }); }
+  if (!built.length) return res.status(400).json({ success: false, error: 'No duration selected' });
+
+  const existing = await loadPidProducts(pid);
+  for (const b of built) {
+    const clash = findLabelConflict(existing, pid, b.doc.apiDuration);
+    if (clash) return res.status(400).json({ success: false, error: `"${b.doc.apiDuration}" of product ${pid} is already in the store (${clash.name})` });
+  }
+  const batch = db().batch();
+  for (const b of built) batch.set(db().collection('customProducts').doc(b.sku), b.doc);
+  await batch.commit();
+  invalidateCustomProductCache();
+  res.json({ success: true, row: row || prov.name, products: built.map((b) => ({ sku: b.sku, ...b.doc })) });
+}));
+
+router.post('/provider/sync', asyncHandler(async (req, res) => {
+  const r = await syncPricesNow('manual');
+  res.status(r.ok ? 200 : 502).json({ success: r.ok, ...r });
+}));
+router.get('/provider/config', asyncHandler(async (req, res) => {
+  res.json({ success: true, config: await getPriceCfg({ fresh: true }), state: await readPriceSync().catch(() => ({})) });
+}));
+router.post('/provider/config', asyncHandler(async (req, res) => {
+  const b = req.body || {};
+  const pick = {};
+  for (const k of ['rate', 'userPct', 'resellerPct', 'proPct', 'intervalHours']) if (b[k] !== undefined && b[k] !== '') pick[k] = Number(b[k]);
+  if (b.enabled !== undefined) pick.enabled = !!b.enabled;
+  res.json({ success: true, config: await savePriceCfg(pick) });
 }));
 
 export default router;
