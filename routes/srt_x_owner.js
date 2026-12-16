@@ -1008,8 +1008,8 @@ router.post('/notify', asyncHandler(async (req, res) => {
     if (q.empty) return res.status(404).json({ success: false, error: 'No user with that Gmail' });
     uid = q.docs[0].id;
   }
-  await sendNotification({ title, message, type, uid });
-  res.json({ success: true });
+  const pushed = await sendNotification({ title, message, type, uid });
+  res.json({ success: true, push: pushed });
 }));
 
 // One-time cleanup: round every stored balance to 2 decimals (0.99999999999449 -> 1).
