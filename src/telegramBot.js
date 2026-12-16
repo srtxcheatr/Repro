@@ -11,12 +11,16 @@ import { activeBan, BAN_DURATIONS } from './ban.js';
 import { RESELLER_MIN_DEPOSIT, PRO_MIN_DEPOSIT, PRO_MIN_KEYS, normalizeRole, ROLE_LABEL } from './proTier.js';
 import { announceProActivated } from './proReseller.js';
 import { searchProducts, cleanQuery, formatGroups } from './productInfo.js';
+import { db } from './firebase.js';
+import { getNrpPerUsd, fmtUsd } from './currency.js';
+import { listBlocks, unblock, unblockAll } from './ipBlock.js';
 import { esc, telegramNotify, testNotify, notifyFailures, NOTIFY_PURPOSES, describeTarget } from './telegram.js';
 
 const TTL = 5 * 60_000;
 const sessions = new Map();
 const pending = new Map();
-const nrp = (n) => `💎 ${Number(n || 0).toLocaleString('en-US')}`;
+// balances are stored in NRP; the $ value is shown next to it (rate: admin panel -> currency, 1$ = X NRP)
+const nrp = (n) => `${Number(n || 0).toLocaleString('en-US')} NRP (${fmtUsd(n)})`;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const MAX_LIST_MESSAGES = 40;
 
@@ -67,7 +71,10 @@ const HELP =
   '/removeallrestriction — remove ALL restrictions (ban + fake-payment warning/strikes)\n' +
   '/annulment — cancel a purchase and refund it\n' +
   '/getdetail — get a user\'s details\n' +
-  '/mode — change mode (user / reseller / pro reseller)\n' +
+  '/mode — change mode (user / pro reseller)\n' +
+  '/prolist — list of every pro reseller\n' +
+  '/blocked — IPs blocked for 15 min after a failed pro login\n' +
+  '/unblock — unblock an IP (<code>/unblock 1.2.3.4</code> or <code>/unblock all</code>)\n' +
   '/notifytest — test that every alert bot can reach you\n' +
   '/cancel — cancel current command\n\n' +
   'A user can be found by UID, e-mail or phone number.';
@@ -93,6 +100,14 @@ export async function handleMessage(msg) {
     if (cmd === 'cancel') { sessions.delete(key); return void (await say(chat, '❎ Cancelled.')); }
     if (cmd === 'alluserbalance') { sessions.delete(key); return reportBalances(chat); }
     if (cmd === 'alluserslist') { sessions.delete(key); return reportActiveUsers(chat); }
+    if (cmd === 'prolist') { sessions.delete(key); return reportProList(chat); }
+    if (cmd === 'blocked') { sessions.delete(key); return reportBlocked(chat); }
+    if (cmd === 'unblock') {
+      sessions.delete(key);
+      if (!arg) return void (await say(chat, 'Send an IP: <code>/unblock 1.2.3.4</code> or <code>/unblock all</code>'));
+      if (arg.toLowerCase() === 'all') return void (await say(chat, `✅ Unblocked <b>${unblockAll()}</b> IP(s).`));
+      return void (await say(chat, unblock(arg) ? `✅ <code>${esc(arg)}</code> unblocked.` : `ℹ️ <code>${esc(arg)}</code> was not blocked.`));
+    }
     if (cmd === 'allrevenue') { sessions.delete(key); return reportRevenue(chat); }
     if (cmd === 'notifytest') { sessions.delete(key); return notifyTest(chat, arg); }
     if (cmd === 'productinfo') {
@@ -120,7 +135,8 @@ const contact = (r) => `✉️ ${esc(r.email || '—')} · 📱 ${esc(r.whatsapp
 async function reportBalances(chat) {
   try {
     const { total, rows, registered } = await userBalanceReport();
-    const header = `💰 <b>ALL USER BALANCE</b>\nTotal balance: <b>${esc(nrp(total))}</b>\nUsers holding balance: <b>${rows.length}</b> (of ${registered} registered)\nUsers with 💎 0 are not listed.`;
+    await getNrpPerUsd({ fresh: true });
+    const header = `💰 <b>ALL USER BALANCE</b>\nTotal balance: <b>${esc(nrp(total))}</b>\nUsers holding balance: <b>${rows.length}</b> (of ${registered} registered)\nUsers with 0 NRP are not listed.`;
     if (!rows.length) return void (await say(chat, `${header}\n\nNo user has any balance right now.`));
     const blocks = rows.map((r, i) => `${i + 1}. <b>${esc(r.name)}</b> — <b>${esc(nrp(r.balance))}</b>\n   ${contact(r)} · ${esc(roleTag(r.role))}\n   🆔 <code>${esc(r.uid)}</code>`);
     await sayMany(chat, chunkBlocks(header, blocks), `…list cut after ${MAX_LIST_MESSAGES} messages (${rows.length} users). Use the admin panel for the rest.`);
@@ -137,6 +153,34 @@ async function reportActiveUsers(chat) {
   } catch (e) { await say(chat, `⚠️ <b>Failed:</b> ${esc(e.message)}`); }
 }
 
+async function reportProList(chat) {
+  try {
+    await getNrpPerUsd({ fresh: true });
+    const snap = await db().collection('users').where('role', '==', 'pro_reseller').get();
+    const logins = await db().collection('proLogins').get();
+    const nameByUid = new Map();
+    logins.forEach((d) => { const x = d.data(); if (x.uid) nameByUid.set(x.uid, d.id); });
+    const rows = snap.docs.map((d) => ({ uid: d.id, ...d.data() })).sort((a, b) => Number(b.balance || 0) - Number(a.balance || 0));
+    const total = rows.reduce((t, r) => t + Number(r.balance || 0), 0);
+    const header = `💎 <b>PRO RESELLER LIST</b>\nTotal pro resellers: <b>${rows.length}</b>\nBalance they hold: <b>${esc(nrp(total))}</b>`;
+    if (!rows.length) return void (await say(chat, `${header}\n\nNo pro reseller yet.`));
+    const blocks = rows.map((r, i) => {
+      const login = nameByUid.get(r.uid);
+      return `${i + 1}. <b>${esc(r.profileName || (r.email ? String(r.email).split('@')[0] : '—'))}</b>${r.ban || r.requestStatus === 'Banned' ? ' 🚫' : ''}\n` +
+        `   ${login ? `👤 login <code>${esc(login)}</code> · ` : ''}${contact({ email: r.email, whatsapp: r.profilePhone })}\n` +
+        `   💰 ${esc(nrp(r.balance))} · 🛒 spent ${esc(nrp(r.totalSpent))} · 🔑 ${Number(r.totalKeysBought || 0)} keys\n   🆔 <code>${esc(r.uid)}</code>`;
+    });
+    await sayMany(chat, chunkBlocks(header, blocks), `…list cut after ${MAX_LIST_MESSAGES} messages (${rows.length} pro resellers). Use the admin panel for the rest.`);
+  } catch (e) { await say(chat, `⚠️ <b>Failed:</b> ${esc(e.message)}`); }
+}
+
+async function reportBlocked(chat) {
+  const list = listBlocks();
+  if (!list.length) return void (await say(chat, '✅ No IP is blocked right now.'));
+  const lines = list.map((b) => `• <code>${esc(b.ip)}</code> — ${Math.max(1, Math.ceil((b.until - Date.now()) / 60000))} min left`);
+  await say(chat, `🚫 <b>BLOCKED IPs (${list.length})</b>\n${lines.join('\n')}\n\n<code>/unblock IP</code> or <code>/unblock all</code>`);
+}
+
 async function reportRevenue(chat) {
   try {
     const r = await revenueReport();
@@ -148,7 +192,7 @@ async function reportRevenue(chat) {
       `Paying users: <b>${r.payers}</b> of ${r.registered} registered\n` +
       `Balance held by users (not spent yet): <b>${esc(nrp(r.balance))}</b>\n` +
       `_________________________\n` +
-      `${line('user', 'USER')}\n${line('reseller', 'RESELLER')}\n${line('pro_reseller', 'PRO RESELLER')}`);
+      `${line('user', 'USER')}\n${line('pro_reseller', 'PRO RESELLER')}`);
   } catch (e) { await say(chat, `⚠️ <b>Failed:</b> ${esc(e.message)}`); }
 }
 
@@ -198,9 +242,9 @@ async function identify(chat, key, idf) {
   if (st.cmd === 'addbalance' || st.cmd === 'cutbalance') {
     sessions.set(key, { ...st, step: 'amount', uid: u.uid, exp: Date.now() + TTL });
     const hint = st.cmd === 'addbalance'
-      ? `\nℹ️ A single deposit of Rs ${RESELLER_MIN_DEPOSIT}+ unlocks RESELLER; Rs ${PRO_MIN_DEPOSIT}+ (with ${PRO_MIN_KEYS}+ keys bought) unlocks PRO RESELLER.` : '';
+      ? `\nℹ️ A single deposit of ${PRO_MIN_DEPOSIT}+ NRP (with ${PRO_MIN_KEYS}+ keys bought) unlocks PRO RESELLER.` : '';
     return void (await say(chat,
-      `${head(u)}\n💰 Balance: <b>${esc(nrp(u.data.balance))}</b>${hint}\n\nSend amount to ${st.cmd === 'addbalance' ? 'add' : 'cut'} (diamonds) 💵`));
+      `${head(u)}\n💰 Balance: <b>${esc(nrp(u.data.balance))}</b>${hint}\n\nSend amount to ${st.cmd === 'addbalance' ? 'add' : 'cut'} in NRP 💵`));
   }
 
   sessions.delete(key);
@@ -239,7 +283,7 @@ async function identify(chat, key, idf) {
     if (!list.length) return void (await say(chat, `${head(u)}\nNo purchases on this account.`));
     pending.set(tok, { kind: 'annul', uid: u.uid, list: list.map((p) => ({ index: p.index, at: p.at })), exp: Date.now() + TTL });
     const rows = list.map((p) => [{
-      text: `${String(p.at || '').slice(0, 10)} · ${p.name || p.sku || '?'} ${p.duration || ''} · 💎 ${p.price}`.slice(0, 60),
+      text: `${String(p.at || '').slice(0, 10)} · ${p.name || p.sku || '?'} ${p.duration || ''} · ${p.price} NRP`.slice(0, 60),
       callback_data: `an:${p.index}:${tok}`,
     }]);
     rows.push([{ text: 'Cancel', style: 'danger', callback_data: `an:N:${tok}` }]);
@@ -253,7 +297,6 @@ async function identify(chat, key, idf) {
     `${head(u)}\nCurrent mode: <b>${esc(ROLE_LABEL[cur] || cur)}</b>\n\nChoose the new mode:`,
     { inline_keyboard: [[
       { text: '👤 User', callback_data: `md:u:${tok}` },
-      { text: '🛒 Reseller', callback_data: `md:r:${tok}` },
       { text: '💎 Pro Reseller', callback_data: `md:p:${tok}` },
     ]] }));
 }

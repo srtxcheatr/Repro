@@ -273,7 +273,7 @@ export async function revenueReport() {
   for (const r of all) {
     revenue += r.totalSpent; keys += r.totalKeysBought; balance += r.balance;
     if (r.totalSpent > 0) payers++;
-    const k = by[r.role] ? r.role : 'user';
+    const k = r.role === 'pro_reseller' ? 'pro_reseller' : 'user';   // old 'reseller' accounts count as users
     by[k].n += 1; by[k].revenue += r.totalSpent;
   }
   return { revenue, keys, balance, payers, registered: all.length, by };

@@ -174,7 +174,6 @@ export function nrpPriceForRole(role) {
   // src by SRT X CHEATS. Copy right SRT X CHEATS
   const reseller = num(process.env.GLORY_PRICE_RESELLER_NRP) ?? user;
   if (role === 'pro_reseller') return num(process.env.GLORY_PRICE_PRO_NRP) ?? reseller;
-  if (role === 'reseller') return reseller;
   return user;
 }
 // src by SRT X CHEATS. Copy right SRT X CHEATS

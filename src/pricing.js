@@ -13,6 +13,11 @@ export const MAX_TRANSFER = 100000;
 
 export const r2 = (v) => Math.round((Number(v) + Number.EPSILON) * 100) / 100;
 
+// There is no reseller mode any more: everybody who is not a pro pays the USER price = PRO price x 3
+// (example: pro 5 -> user 15).
+export const USER_PRICE_MULT = 3;
+export const userFromPro = (pro) => { const p = Number(pro); return p > 0 ? r2(p * USER_PRICE_MULT) : p; };
+
 export const RESELLER_TIERS = [
   { upTo: 100, mult: 2.0 },
   { upTo: 200, mult: 1.8 },

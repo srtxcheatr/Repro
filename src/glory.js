@@ -170,7 +170,6 @@ export function nrpPriceForRole(role) {
   const user = num(process.env.GLORY_PRICE_USER_NRP) ?? num(process.env.GLORY_PRICE_BASIC_NRP) ?? 250;
   const reseller = num(process.env.GLORY_PRICE_RESELLER_NRP) ?? user;
   if (role === 'pro_reseller') return num(process.env.GLORY_PRICE_PRO_NRP) ?? reseller; // lowest tier, falls back to the reseller price
-  if (role === 'reseller') return reseller;
   return user;
 }
 

@@ -70,8 +70,8 @@ export function calcTiers(providerR, cfg) {
   if (!Number.isFinite(r) || r <= 0) return null;
   const base = r * cfg.rate;
   const priceProReseller = round2(base * (1 + cfg.proPct / 100));
-  const priceReseller = round2(base * (1 + cfg.resellerPct / 100));
-  const price = round2(priceReseller * cfg.userMultiplier);
+  const price = round2(priceProReseller * 3);          // user price = pro price x 3 (no reseller mode)
+  const priceReseller = price;
   return { cost: round2(base), priceProReseller, priceReseller, price };
 }
 

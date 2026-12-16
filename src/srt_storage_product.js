@@ -6,7 +6,7 @@ import { db } from './firebase.js';
 // src by SRT X CHEATS. Copy right SRT X CHEATS
 import { cachedLoader, TTL } from './cache.js';
 import { DEFAULT_FEATURES } from './shopSrc.js';
-import { resellerFromPro, cleanProfitPercent, subSplit, r2 } from './pricing.js';
+import { userFromPro, cleanProfitPercent, subSplit, r2 } from './pricing.js';
 
 export { CATALOG, CATALOG_RESELLER, CATALOG_PRO };
 
@@ -18,10 +18,8 @@ export function catalogFind(sku, role = 'user', opts = {}) {
       const pct = cleanProfitPercent(opts.profitPercent);
       return pct == null ? { ...p, price: to2(CATALOG[sku]?.price ?? p.price) } : { ...p, price: subSplit(p.price, pct).price, proBasePrice: r2(p.price) };
     }
-  } else if (role === 'reseller') {
-    p = CATALOG_RESELLER[sku] ?? CATALOG[sku] ?? null;
   } else {
-    p = CATALOG[sku] ?? null;
+    p = CATALOG[sku] ?? null;       // user (the old 'reseller' role is the same as user now)
   }
   if (p) return p;
   return applyCustomRole(customProductCache[sku], role, opts);
@@ -32,19 +30,13 @@ const to2 = (v) => (v == null || v === '' || !Number.isFinite(Number(v)) ? v : M
 export function tierPrice(p, role, opts = {}) {
   const pro = Number(p.priceProReseller);
   if (role === 'pro_reseller') return to2(p.priceProReseller ?? p.priceReseller ?? p.price);
-  if (role === 'reseller') {
-    if (pro > 0) {
-      const derived = resellerFromPro(pro);                       // new rule: pro x2 / +80% / +60%
-      const user = Number(p.price);
-      return to2(user > 0 ? Math.min(derived, user) : derived);   // a reseller never pays more than a plain user
-    }
-    return to2(p.priceReseller ?? p.price);
-  }
   if (role === 'sub_reseller') {
     const pct = cleanProfitPercent(opts.profitPercent);
     if (pct == null) return to2(p.price);                          // unknown margin: safest is the user price
     return subSplit(tierPrice(p, 'pro_reseller'), pct).price;
   }
+  // USER (and the removed 'reseller' role): pro price x 3
+  if (pro > 0) return userFromPro(pro);
   return to2(p.price);
 }
 
@@ -58,7 +50,7 @@ function applyCustomRole(p, role, opts = {}) {
 export function catalogForRole(role = 'user') {
   if (role === 'pro_reseller' || role === 'sub_reseller') return { ...CATALOG_RESELLER, ...CATALOG_PRO };
   // src by SRT X CHEATS. Copy right SRT X CHEATS
-  return role === 'reseller' ? CATALOG_RESELLER : CATALOG;
+  return CATALOG;
 }
 
 const overrides = cachedLoader(async () => {

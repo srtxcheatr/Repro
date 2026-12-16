@@ -7,20 +7,22 @@ export const RESELLER_MIN_DEPOSIT = envNum(process.env.RESELLER_MIN_DEPOSIT, 200
 export const PRO_MIN_DEPOSIT = envNum(process.env.PRO_RESELLER_MIN_DEPOSIT, 3500);
 export const PRO_MIN_KEYS = envNum(process.env.PRO_RESELLER_MIN_KEYS, 10);
 
-export const ROLES = ['user', 'reseller', 'pro_reseller'];   // roles an admin can pick; 'sub_reseller' is only created by a pro
-export const ROLE_LABEL = { user: 'USER', reseller: 'RESELLER', pro_reseller: 'PRO RESELLER', sub_reseller: 'SUB RESELLER' };
+export const ROLES = ['user', 'pro_reseller'];   // roles an admin can pick; 'sub_reseller' is only created by a pro
+export const ROLE_LABEL = { user: 'USER', reseller: 'USER', pro_reseller: 'PRO RESELLER', sub_reseller: 'SUB RESELLER' };
 // Pro can still unlock by deposit (10+ keys + one 3500 deposit). Set PRO_AUTO_UNLOCK=0 to turn that off
 // (pro is then only available through the 800-diamond PRO ID or an admin-created account).
 export const PRO_AUTO_UNLOCK = String(process.env.PRO_AUTO_UNLOCK ?? '1') !== '0';
 // src by SRT X CHEATS. Copy right SRT X CHEATS
 
-export const isResellerTier = (role) => role === 'reseller' || role === 'pro_reseller';
+// the old 'reseller' mode is gone: every stored 'reseller' account behaves exactly like a user
+export const isResellerTier = (role) => role === 'pro_reseller';
+export const effectiveRole = (role) => (role === 'reseller' ? 'user' : (role || 'user'));
 
 export function normalizeRole(input) {
   const t = String(input || '').trim().toLowerCase().replace(/[\s_-]+/g, '');
   // src by SRT X CHEATS. Copy right SRT X CHEATS
   if (t === 'user' || t === 'u') return 'user';
-  if (t === 'reseller' || t === 'r') return 'reseller';
+  if (t === 'reseller' || t === 'r') return 'user';
   if (t === 'proreseller' || t === 'pro' || t === 'p') return 'pro_reseller';
   return null;
 }
@@ -42,14 +44,6 @@ export function depositUpdate(data, amount, balanceAfter, nowIso = new Date().to
       activated: true, resellerActivated: false,
       fields: { role: 'pro_reseller', proReseller: { ...pr, status: 'active', activatedAt: nowIso, depositSinceApproval: amt, requiredDeposit: PRO_MIN_DEPOSIT, manual: false } },
       log: [{ delta: 0, note: `Pro Reseller UNLOCKED — single deposit 💎 ${amt} (needed ${PRO_MIN_DEPOSIT}) + ${keys} keys (needed ${PRO_MIN_KEYS})`, resultingBalance: balanceAfter, at: nowIso }],
-    };
-  }
-  // RESELLER: one deposit of Rs 2000+ (plain users only)
-  if (role === 'user' && amt >= RESELLER_MIN_DEPOSIT) {
-    return {
-      activated: false, resellerActivated: true,
-      fields: { role: 'reseller' },
-      log: [{ delta: 0, note: `Reseller UNLOCKED — single deposit 💎 ${amt} (needed ${RESELLER_MIN_DEPOSIT})`, resultingBalance: balanceAfter, at: nowIso }],
     };
   }
   return none;
