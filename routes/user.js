@@ -26,7 +26,7 @@ import { isResellerTier, proPublicState, RESELLER_MIN_DEPOSIT, PRO_MIN_DEPOSIT, 
 // src by SRT X CHEATS. Copy right SRT X CHEATS
 import { createQrTopup, validateTxCode } from '../src/topupQr.js';
 import { depositBotConfigured, createDepositLink } from '../src/depositBot.js';
-import { PRO_PACKAGES } from '../src/diamonds.js';
+import { PRO_DEPOSIT_FEE_PCT } from '../src/diamonds.js';
 
 // src by SRT X CHEATS. Copy right SRT X CHEATS
 const router = express.Router();
@@ -151,7 +151,7 @@ router.get('/balance', asyncHandler(async (req, res) => {
     proReseller: proPublicState(data),
     managed: !!data.managed,                           // username/password (Pro login) account
     loginName: data.managed ? (data.loginName || '') : '',
-    depositPackages: (data.role === 'pro_reseller') ? PRO_PACKAGES : null,   // pro sees the diamond packages, others the old free-amount list
+    depositFeePct: (data.role === 'pro_reseller') ? PRO_DEPOSIT_FEE_PCT : 0,   // a pro pays this % extra on every deposit
     totalKeysBought: Number(data.totalKeysBought || 0),
     totalSpent: Number(data.totalSpent || 0),
     // src by SRT X CHEATS. Copy right SRT X CHEATS
