@@ -50,19 +50,27 @@ async function push(uid, payload) {
   const { pub, priv } = await keys();
   const p = Buffer.from(pub, 'base64url');
   const key = crypto.createPrivateKey({ format: 'jwk', key: { kty: 'EC', crv: 'P-256', d: priv, x: b64(p.subarray(1, 33)), y: b64(p.subarray(33)) } });
+  const stat = { devices: snap.size, withText: 0, noKeys: 0, sent: 0, failed: 0 };
   await Promise.allSettled(snap.docs.map(async (doc) => {
     const { endpoint, p256dh, auth } = doc.data();
     const hasKeys = p256dh && auth;
-    const body = `${b64(JSON.stringify({ typ: 'JWT', alg: 'ES256' }))}.${b64(JSON.stringify({ aud: new URL(endpoint).origin, exp: Math.floor(Date.now() / 1000) + 43200, sub: 'mailto:admin@example.com' }))}`;
-    const sig = crypto.sign('sha256', Buffer.from(body), { key, dsaEncoding: 'ieee-p1363' });
-    const r = await fetch(endpoint, { method: 'POST', headers: { TTL: '86400', Urgency: 'high', Authorization: `vapid t=${body}.${b64(sig)}, k=${pub}`, ...(hasKeys ? { 'Content-Encoding': 'aes128gcm', 'Content-Type': 'application/octet-stream' } : {}) }, body: hasKeys ? encrypt(payload, p256dh, auth) : undefined, signal: AbortSignal.timeout(10000) });
-    if (r.status === 404 || r.status === 410) await doc.ref.delete();
+    if (hasKeys) stat.withText++; else stat.noKeys++;
+    try {
+      const body = `${b64(JSON.stringify({ typ: 'JWT', alg: 'ES256' }))}.${b64(JSON.stringify({ aud: new URL(endpoint).origin, exp: Math.floor(Date.now() / 1000) + 43200, sub: 'mailto:admin@example.com' }))}`;
+      const sig = crypto.sign('sha256', Buffer.from(body), { key, dsaEncoding: 'ieee-p1363' });
+      const r = await fetch(endpoint, { method: 'POST', headers: { TTL: '86400', Urgency: 'high', Authorization: `vapid t=${body}.${b64(sig)}, k=${pub}`, ...(hasKeys ? { 'Content-Encoding': 'aes128gcm', 'Content-Type': 'application/octet-stream' } : {}) }, body: hasKeys ? encrypt(payload, p256dh, auth) : undefined, signal: AbortSignal.timeout(10000) });
+      if (r.status === 404 || r.status === 410) { await doc.ref.delete(); stat.failed++; }
+      else if (r.ok) stat.sent++; else stat.failed++;
+    } catch (_) { stat.failed++; }
   }));
+  return stat;
 }
 
 export async function sendNotification({ title, message, type, uid = '' }) {
   await db().collection('notifications').add({ title, message, type, uid, at: Date.now() });
-  push(uid, { title: String(title).slice(0, 80), body: String(message).slice(0, 1000), url: '/dashboard.php#notifications' }).catch((e) => console.error('[push]', e.message));
+  // returns how many phones were reached (the admin panel shows it)
+  return push(uid, { title: String(title).slice(0, 80), body: String(message).slice(0, 1000), url: '/dashboard.php#notifications' })
+    .catch((e) => { console.error('[push]', e.message); return { devices: 0, withText: 0, noKeys: 0, sent: 0, failed: 0 }; });
 }
 
 export async function listFor(uid) {
