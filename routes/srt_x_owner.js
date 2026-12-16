@@ -1513,6 +1513,35 @@ router.post('/products/delete-all', asyncHandler(async (req, res) => {
   res.json({ success: true, deleted });
 }));
 
+// bring back products deleted from the admin panel (every delete keeps a copy in `deletedProducts`)
+router.get('/products/deleted', asyncHandler(async (req, res) => {
+  const snap = await db().collection('deletedProducts').orderBy('deletedAt', 'desc').limit(1000).get();
+  const latest = new Map();
+  snap.forEach((d) => { const x = d.data(); if (x.sku && !latest.has(x.sku)) latest.set(x.sku, x); });
+  const names = {};
+  for (const x of latest.values()) { const n = x.product?.row || x.product?.name || x.sku; names[n] = (names[n] || 0) + 1; }
+  res.json({ success: true, count: latest.size, products: Object.entries(names).map(([name, durations]) => ({ name, durations })) });
+}));
+
+router.post('/products/restore-deleted', asyncHandler(async (req, res) => {
+  const only = Array.isArray(req.body?.rows) ? new Set(req.body.rows.map(String)) : null;   // optional: only these product names
+  const snap = await db().collection('deletedProducts').orderBy('deletedAt', 'desc').limit(1000).get();
+  const latest = new Map();
+  snap.forEach((d) => { const x = d.data(); if (x.sku && x.product && !latest.has(x.sku)) latest.set(x.sku, x.product); });
+  let restored = 0, skipped = 0;
+  for (const [sku, product] of latest) {
+    if (only && !only.has(String(product.row || product.name || sku))) continue;
+    const ref = db().collection('customProducts').doc(sku);
+    if ((await ref.get()).exists) { skipped++; continue; }
+    await ref.set({ ...product, restoredAt: Date.now() });
+    restored++;
+  }
+  invalidateCustomProductCache();
+  invalidateMaintenanceCache();
+  if (restored) telegramNotify(`♻️ <b>Products restored</b>: ${restored}\nBy ${esc(req.email || 'admin')}`);
+  res.json({ success: true, restored, skipped });
+}));
+
 // ───────────────────────── PROVIDER PRODUCTS (API fetch) ─────────────────────────
 // Reads the supplier's price_list: id, name, duration, device type, status, price_user, price_reseller, price_pro_inr and the
 // store price (NRP) that is calculated from them automatically. The admin only picks a product, an image and a download link.
