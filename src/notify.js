@@ -31,7 +31,7 @@ export async function saveSub(uid, endpoint, keys) {
 }
 
 // RFC 8291 (aes128gcm) so the push can carry the title and message.
-function encrypt(payload, p256dh, auth) {
+export function encrypt(payload, p256dh, auth) {
   const ua = Buffer.from(p256dh, 'base64url'), authSecret = Buffer.from(auth, 'base64url');
   const e = crypto.createECDH('prime256v1'); const asPub = e.generateKeys();
   const ikm = Buffer.from(crypto.hkdfSync('sha256', e.computeSecret(ua), authSecret, Buffer.concat([Buffer.from('WebPush: info\0'), ua, asPub]), 32));
@@ -62,7 +62,7 @@ async function push(uid, payload) {
 
 export async function sendNotification({ title, message, type, uid = '' }) {
   await db().collection('notifications').add({ title, message, type, uid, at: Date.now() });
-  push(uid, { title: String(title).slice(0, 80), body: String(message).slice(0, 300), url: '/dashboard.php#notifications' }).catch((e) => console.error('[push]', e.message));
+  push(uid, { title: String(title).slice(0, 80), body: String(message).slice(0, 1000), url: '/dashboard.php#notifications' }).catch((e) => console.error('[push]', e.message));
 }
 
 export async function listFor(uid) {
@@ -74,3 +74,14 @@ export async function listFor(uid) {
   return { items, unread: items.filter((n) => n.at > notifReadAt).length };
 }
 export const mark = (uid, field) => db().collection('users').doc(uid).set({ [field]: Date.now() }, { merge: true });
+
+// The service worker calls this when a push arrives WITHOUT text (an old subscription that has no encryption keys saved):
+// it sends its own push endpoint and gets back the newest notice for that device, so the phone still shows the real title + message.
+export async function latestForEndpoint(endpoint, maxAgeMs = 15 * 60_000) {
+  if (!allowed(endpoint)) return null;
+  const sub = await db().collection('pushSubs').doc(crypto.createHash('sha256').update(endpoint).digest('hex')).get();
+  const uid = sub.exists ? String(sub.data().uid || '') : '';
+  const snap = await db().collection('notifications').where('at', '>', Date.now() - maxAgeMs).get();
+  const mine = snap.docs.map((d) => d.data()).filter((n) => n.uid === '' || (uid && n.uid === uid)).sort((a, b) => b.at - a.at)[0];
+  return mine ? { title: String(mine.title).slice(0, 80), body: String(mine.message).slice(0, 1000), url: '/dashboard.php#notifications' } : null;
+}
