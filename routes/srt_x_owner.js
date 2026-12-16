@@ -26,6 +26,7 @@ import { activeBan, makeBan, BAN_DURATIONS } from '../src/ban.js';
 import { normalizeUrlField, RuleError } from '../src/profileRules.js';
 // src by SRT X CHEATS. Copy right SRT X CHEATS
 import { listBots, createBot, updateBot, deleteBot } from '../src/leaderboardBots.js';
+import { getNrpPerUsd, setNrpPerUsd } from '../src/currency.js';
 import { ROLES, depositUpdate, roleChangeUpdate, proPublicState } from '../src/proTier.js';
 import { announceProActivated } from '../src/proReseller.js';
 import { uploadImage } from '../src/imgbb.js';
@@ -1435,6 +1436,18 @@ router.get('/api-orders', asyncHandler(async (req, res) => {
     }),
   });
 // src by SRT X CHEATS. Copy right SRT X CHEATS
+}));
+
+// $ credit system: admin sets how many NRP = $1 (user dashboards show balance and prices in $ automatically)
+router.get('/currency', asyncHandler(async (req, res) => {
+  res.json({ success: true, nrpPerUsd: await getNrpPerUsd({ fresh: true }) });
+}));
+router.post('/currency', asyncHandler(async (req, res) => {
+  let rate;
+  try { rate = await setNrpPerUsd(req.body?.nrpPerUsd, req.email || 'admin'); }
+  catch (e) { return res.status(400).json({ success: false, error: e.message }); }
+  telegramNotify(`💲 <b>Currency rate changed</b>\n1$ = <b>${rate} NRP</b>\nBy ${esc(req.email || 'admin')}`);
+  res.json({ success: true, nrpPerUsd: rate });
 }));
 
 export default router;

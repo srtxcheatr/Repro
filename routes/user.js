@@ -20,6 +20,8 @@ import { getUserDoc, invalidateUserDoc } from '../src/userCache.js';
 import { isBotUid, botDocId, getBot } from '../src/leaderboardBots.js';
 import { botCosmetics, cosmeticsFor, NO_COSMETICS } from '../src/rewards.js';
 import { rateLimit } from '../src/security.js';
+import { getNrpPerUsd } from '../src/currency.js';
+import { effectiveRole } from '../src/proTier.js';
 import { isResellerTier, proPublicState, RESELLER_MIN_DEPOSIT, PRO_MIN_DEPOSIT, PRO_MIN_KEYS } from '../src/proTier.js';
 // src by SRT X CHEATS. Copy right SRT X CHEATS
 import { createQrTopup, validateTxCode } from '../src/topupQr.js';
@@ -103,8 +105,9 @@ router.get('/me', asyncHandler(async (req, res) => {
     success: true,
     uid: req.uid,
     email: data.email || req.email,
-    role: data.role || 'user',
+    role: effectiveRole(data.role),
     balance: Number(data.balance || 0),
+    nrpPerUsd: await getNrpPerUsd(),
     // src by SRT X CHEATS. Copy right SRT X CHEATS
     totalSpent: Number(data.totalSpent || 0),
     totalKeysBought: Number(data.totalKeysBought || 0),
@@ -131,6 +134,7 @@ router.get('/balance', asyncHandler(async (req, res) => {
     success: true,
     // src by SRT X CHEATS. Copy right SRT X CHEATS
     balance: Number(data.balance || 0),
+    nrpPerUsd: await getNrpPerUsd(),
     adminMessage: data.adminMessage || '',
     requestStatus: data.requestStatus || 'Active',
     profileName: data.profileName || '',
@@ -143,7 +147,7 @@ router.get('/balance', asyncHandler(async (req, res) => {
     profileLimits: LIMITS_MS,
     // src by SRT X CHEATS. Copy right SRT X CHEATS
     email: data.email || req.email,
-    role: data.role || 'user',
+    role: effectiveRole(data.role),
     proReseller: proPublicState(data),
     managed: !!data.managed,                           // username/password (Pro login) account
     loginName: data.managed ? (data.loginName || '') : '',
@@ -418,7 +422,7 @@ router.get('/public-profile', asyncHandler(async (req, res) => {
       // src by SRT X CHEATS. Copy right SRT X CHEATS
       tiktokUser: '',
       panelLink: b.resellerLink || '',
-      role: b.resellerLink ? 'reseller' : 'user',
+      role: 'user',
       totalKeysBought: Number(b.keysBought || 0),
       totalSpent: Number(b.spent || 0),
       // src by SRT X CHEATS. Copy right SRT X CHEATS
@@ -447,7 +451,7 @@ router.get('/public-profile', asyncHandler(async (req, res) => {
     tiktokUser: d.tiktokUser || '',
     // src by SRT X CHEATS. Copy right SRT X CHEATS
     panelLink: (isResellerTier(d.role) && d.panelLink) ? d.panelLink : '',
-    role: d.role || 'user',
+    role: effectiveRole(d.role),
     totalKeysBought: Number(d.totalKeysBought || 0),
     totalSpent: Number(d.totalSpent || 0),
   });
@@ -574,7 +578,7 @@ router.get('/reseller-progress', asyncHandler(async (req, res) => {
   const data = snap.exists ? snap.data : {};
   res.json({
     success: true,
-    role: data.role || 'user',
+    role: effectiveRole(data.role),
     totalKeysBought: Number(data.totalKeysBought || 0),
     balance: Number(data.balance || 0),
     resellerDeposit: RESELLER_MIN_DEPOSIT,
@@ -586,7 +590,7 @@ router.get('/reseller-progress', asyncHandler(async (req, res) => {
 router.get('/pro-reseller', asyncHandler(async (req, res) => {
   const snap = await getUserDoc(req.uid);
   const d = snap.exists ? snap.data : {};
-  res.json({ success: true, role: d.role || 'user', ...proPublicState(d) });
+  res.json({ success: true, role: effectiveRole(d.role), ...proPublicState(d) });
 }));
 
 const lastAvatarUpload = new Map();
