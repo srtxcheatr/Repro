@@ -1451,6 +1451,45 @@ router.post('/currency', asyncHandler(async (req, res) => {
   res.json({ success: true, nrpPerUsd: rate });
 }));
 
+// ───────────────────────── bulk delete ─────────────────────────
+// Deletes custom products only (built-in catalog entries cannot be deleted, use Maintenance). A copy of every deleted
+// product document is kept in `deletedProducts` (RULES.md: never destroy data without a copy). Unsold manual-stock keys are removed.
+async function removeCustomDocs(docs) {
+  let n = 0;
+  for (const snap of docs) {
+    const sku = snap.id; const d = snap.data();
+    if (CATALOG[sku]) continue;
+    await db().collection('deletedProducts').doc(`${sku}_${Date.now().toString(36)}`).set({ sku, deletedAt: Date.now(), by: 'admin-panel', product: d }).catch(() => {});
+    if (d.stockMode) await deleteAllKeys(sku).catch(() => {});
+    await snap.ref.delete();
+    await db().collection('productStatus').doc(sku).delete().catch(() => {});
+    n++;
+  }
+  invalidateCustomProductCache();
+  invalidateMaintenanceCache();
+  return n;
+}
+
+// delete ONE product with ALL its durations (same product name = "row")
+router.post('/products/delete-group', asyncHandler(async (req, res) => {
+  const row = String(req.body?.row || '').trim();
+  if (!row) return res.status(400).json({ success: false, error: 'Product name (row) is required' });
+  const snap = await db().collection('customProducts').where('row', '==', row).get();
+  if (snap.empty) return res.status(404).json({ success: false, error: 'No custom product with that name' });
+  const deleted = await removeCustomDocs(snap.docs);
+  telegramNotify(`🗑 <b>Product deleted</b>\n${esc(row)} — ${deleted} duration(s)\nBy ${esc(req.email || 'admin')}`);
+  res.json({ success: true, row, deleted });
+}));
+
+// delete EVERY custom product (needs the typed confirmation)
+router.post('/products/delete-all', asyncHandler(async (req, res) => {
+  if (String(req.body?.confirm || '') !== 'DELETE ALL') return res.status(400).json({ success: false, error: 'Type DELETE ALL to confirm' });
+  const snap = await db().collection('customProducts').get();
+  const deleted = await removeCustomDocs(snap.docs);
+  telegramNotify(`🗑 <b>ALL custom products deleted</b>: ${deleted}\nBy ${esc(req.email || 'admin')}`);
+  res.json({ success: true, deleted });
+}));
+
 // ───────────────────────── PROVIDER PRODUCTS (API fetch) ─────────────────────────
 // Reads the supplier's price_list: id, name, duration, device type, status, price_user, price_reseller, price_pro_inr and the
 // store price (NRP) that is calculated from them automatically. The admin only picks a product, an image and a download link.
