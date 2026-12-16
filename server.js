@@ -37,6 +37,7 @@ import { asyncHandler } from './src/asyncHandler.js';
 // src by SRT X CHEATS. Copy right SRT X CHEATS
 import { policyCache } from './src/sharedCaches.js';
 import { loadVersions } from './src/versions.js';
+import { latestForEndpoint } from './src/notify.js';
 import { startProviderPriceScheduler, syncNow as syncProviderPrices } from './src/providerPricing.js';
 
 const app = express();
@@ -157,6 +158,12 @@ app.get('/api/cron/price-sync', asyncHandler(async (req, res) => {
   if (!process.env.CRON_SECRET || req.query.secret !== process.env.CRON_SECRET) return res.status(403).json({ success: false });
   const r = await syncProviderPrices('cron');
   res.json({ success: r.ok, updated: r.updated, priceChanges: r.priceChanges, error: r.error });
+}));
+
+// Used by the push service worker when a push arrives without text: returns the newest notice for that device.
+app.post('/api/push/latest', userCors, express.json({ limit: '4kb' }), asyncHandler(async (req, res) => {
+  const n = await latestForEndpoint(String(req.body?.endpoint || ''));
+  res.json({ success: true, notification: n });
 }));
 
 app.use('/api/auth', authRoutes);
