@@ -30,6 +30,7 @@ import { getNrpPerUsd, setNrpPerUsd } from '../src/currency.js';
 import { ROLES, depositUpdate, roleChangeUpdate, proPublicState } from '../src/proTier.js';
 import { announceProActivated } from '../src/proReseller.js';
 import { uploadImage } from '../src/imgbb.js';
+import { syncNow, readSyncState, listApiProducts, INR_TO_NRP, PRO_TAX_PCT, SYNC_INTERVAL_MS } from '../src/priceSync.js';
 import { createManagedAccount, resetPassword, setLoginDisabled } from '../src/managedAccounts.js';
 import { MAX_KEYS_PER_ADD, cleanKeys, addKeys, listKeys, removeKey, deleteAllKeys } from '../src/stockKeys.js';
 
@@ -333,6 +334,18 @@ router.post('/backfill-stats', asyncHandler(async (req, res) => {
   res.json({ success: true, usersUpdated: updated });
 }));
 // src by SRT X CHEATS. Copy right SRT X CHEATS
+
+// ── API product fetch (provider price_list, every 4 hours) ──
+router.get('/price-sync', asyncHandler(async (req, res) => {
+  res.json({ success: true, last: await readSyncState().catch(() => ({})), rate: INR_TO_NRP, proTaxPct: PRO_TAX_PCT, intervalMin: Math.round(SYNC_INTERVAL_MS / 60000) });
+}));
+router.get('/price-sync/products', asyncHandler(async (req, res) => {
+  res.json({ success: true, items: await listApiProducts() });
+}));
+router.post('/price-sync/run', rateLimit({ windowMs: 60_000, max: 6, name: 'price-sync-run' }), asyncHandler(async (req, res) => {
+  const r = await syncNow('manual');
+  res.json({ success: r.ok, ...r });
+}));
 
 router.get('/products', asyncHandler(async (req, res) => {
   const [overrides, liveCatalog] = await Promise.all([getMaintenanceOverrides(), getLiveCatalog('user')]);
