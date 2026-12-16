@@ -15,12 +15,13 @@ export async function syncFromProvider(sku, data) {
   try {
     const qty = Number(data.quantity) || 1;
     const inr = Number(data.unit_price ?? data.price ?? Number(data.total_price) / qty);
-    if (inr > 0) {
+    const ref0 = db().collection('customProducts').doc(sku);
+    const own = await ref0.get();
+    // provider-synced products get their prices from the price list (src/providerPricing.js), never from the buy reply
+    if (inr > 0 && !(own.exists && own.data().providerSync === true)) {
       const prices = tierPrices(inr);
-      const ref = db().collection('customProducts').doc(sku);
-      const cur = await ref.get();
-      // products priced by the provider sync (src/priceSync.js) keep their own formula
-      if (cur.exists && cur.data()?.apiPriced !== true) await ref.set(prices, { merge: true });
+      const ref = ref0;
+      if (own.exists) await ref.set(prices, { merge: true });
       const st = db().collection('productStatus').doc(sku);
       if ((await st.get()).data()?.price !== undefined) await st.set(prices, { merge: true });
       invalidateCustomProductCache(); invalidateMaintenanceCache();

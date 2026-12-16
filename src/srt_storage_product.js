@@ -18,8 +18,10 @@ export function catalogFind(sku, role = 'user', opts = {}) {
       const pct = cleanProfitPercent(opts.profitPercent);
       return pct == null ? { ...p, price: to2(CATALOG[sku]?.price ?? p.price) } : { ...p, price: subSplit(p.price, pct).price, proBasePrice: r2(p.price) };
     }
+  } else if (role === 'reseller') {
+    p = CATALOG_RESELLER[sku] ?? CATALOG[sku] ?? null;
   } else {
-    p = CATALOG[sku] ?? null;       // user (the old 'reseller' role is the same as user now)
+    p = CATALOG[sku] ?? null;       // user
   }
   if (p) return p;
   return applyCustomRole(customProductCache[sku], role, opts);
@@ -35,9 +37,14 @@ export function tierPrice(p, role, opts = {}) {
     if (pct == null) return to2(p.price);                          // unknown margin: safest is the user price
     return subSplit(tierPrice(p, 'pro_reseller'), pct).price;
   }
-  // API-synced products (src/priceSync.js): the user price is already final (provider user INR x rate)
-  if (p.apiPriced === true) return to2(p.price);
-  // USER (and the removed 'reseller' role): pro price x 3
+  // Provider-synced products carry three real prices (user / reseller / pro, INR -> NRP), use them as they are.
+  if (p.providerSync === true) {
+    if (role === 'reseller') return to2(p.priceReseller ?? p.price);
+    return to2(p.price);
+  }
+  // RESELLER on older (hand-priced) products: the stored reseller price.
+  if (role === 'reseller') return to2(p.priceReseller ?? p.price);
+  // USER on older products: pro price x 3
   if (pro > 0) return userFromPro(pro);
   return to2(p.price);
 }
@@ -51,6 +58,7 @@ function applyCustomRole(p, role, opts = {}) {
 
 export function catalogForRole(role = 'user') {
   if (role === 'pro_reseller' || role === 'sub_reseller') return { ...CATALOG_RESELLER, ...CATALOG_PRO };
+  if (role === 'reseller') return { ...CATALOG, ...CATALOG_RESELLER };
   // src by SRT X CHEATS. Copy right SRT X CHEATS
   return CATALOG;
 }
@@ -232,6 +240,9 @@ export async function deleteShopSrcProduct(id) {
 
 // Manual-stock durations: the shown count is the number of keys left; 0 keys = sold out automatically.
 function withStock(p) {
+  if (p && p.providerSync === true && (p.providerMaintenance === true || (p.providerStatus && p.providerStatus !== 'active'))) {
+    p = { ...p, maintenance: true, maintenanceMessage: p.maintenanceMessage || 'This product is temporarily under maintenance.' };
+  }
   if (!p || !p.stockMode) return p;
   const stock = Math.max(0, Math.floor(Number(p.stock) || 0));
   return stock > 0 ? { ...p, stock } : { ...p, stock, outOfStock: true, outOfStockMessage: 'Out of stock — check back soon.' };

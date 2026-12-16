@@ -7,7 +7,7 @@ import { tierPrice } from './srt_storage_product.js';
 // src by SRT X CHEATS. Copy right SRT X CHEATS
 // Price for the caller's role: user -> price, reseller -> priceReseller, pro_reseller -> priceProReseller.
 // Same rule as the website checkout (tierPrice) so API and web can never disagree.
-export const resellerPrice = (p, role = 'reseller') => Number(tierPrice(p, role === 'user' ? 'reseller' : role));
+export const resellerPrice = (p, role = 'reseller') => Number(tierPrice(p, role));
 
 const toStatus = (maintenance, outOfStock) => (maintenance ? 'maintenance' : outOfStock ? 'out_of_stock' : 'available');
 
