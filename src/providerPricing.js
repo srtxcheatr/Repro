@@ -175,7 +175,10 @@ export function flatRows(products, cfg) {
 }
 
 // ───────────────────────── applying prices to the store ─────────────────────────
-const SAME_KEYS = ['price', 'priceReseller', 'priceProReseller', 'proBaseNrp', 'proTaxNrp', 'providerStatus', 'providerMaintenance', 'providerMissing'];
+const SAME_KEYS = ['downloadLink', 'price', 'priceReseller', 'priceProReseller', 'proBaseNrp', 'proTaxNrp', 'providerStatus', 'providerMaintenance', 'providerMissing'];
+
+// The provider's update / join link, only when it is a real http(s) URL.
+export const apiLink = (v) => { const t = String(v ?? '').trim(); return /^https?:\/\/\S{3,480}$/i.test(t) ? t : ''; };
 
 // Builds the patch for one stored duration from the provider's data. `prov` = provider product or undefined.
 export function buildPatch(doc, prov, cfg, now = Date.now()) {
@@ -184,8 +187,11 @@ export function buildPatch(doc, prov, cfg, now = Date.now()) {
   if (!prov || !d) return { providerMissing: true, providerSyncAt: now };
   const t = calcTiers(d, cfg);
   if (!t) return { providerMissing: true, providerSyncAt: now };
+  // download link: taken from the provider only while the admin left it blank (a link typed by the admin is never touched)
+  const link = apiLink(prov.link);
+  const linkPatch = link && (!doc.downloadLink || doc.downloadLinkAuto === true) ? { downloadLink: link, downloadLinkAuto: true } : {};
   return {
-    ...t,
+    ...t, ...linkPatch,
     providerUserInr: d.priceUser,
     providerResellerInr: Number.isFinite(d.priceReseller) ? d.priceReseller : null,
     providerProInr: Number.isFinite(d.priceProInr) ? d.priceProInr : null,
@@ -308,6 +314,7 @@ export function tagsFromDevice(...texts) {
 
 // Builds the customProducts documents for the chosen durations. Pure (no Firestore) so it can be tested.
 export function buildStoreDocs({ prov, durations, row, image, downloadLink, tags, cfg, now = Date.now() }) {
+  const autoLink = !downloadLink ? apiLink(prov.link) : '';   // blank -> use the provider's link
   const chosen = prov.durations.filter((d) => !durations || !durations.length || durations.some((x) => normDuration(x) === normDuration(d.duration)));
   return chosen.map((d, i) => {
     const t = calcTiers(d, cfg);
@@ -318,7 +325,7 @@ export function buildStoreDocs({ prov, durations, row, image, downloadLink, tags
       doc: {
         pid: String(prov.productId), row, name: row, duration: d.duration, apiDuration: d.duration,
         ...t, image, tags, createdAt: now,
-        ...(downloadLink ? { downloadLink } : {}),
+        ...(downloadLink ? { downloadLink } : (autoLink ? { downloadLink: autoLink, downloadLinkAuto: true } : {})),
         providerSync: true, providerSyncAt: now, providerStatus: prov.status, providerMaintenance: !!prov.maintenance, providerMissing: false,
         providerUserInr: d.priceUser,
         providerResellerInr: Number.isFinite(d.priceReseller) ? d.priceReseller : null,
