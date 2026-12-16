@@ -608,7 +608,13 @@ router.post('/products/:sku/delete', asyncHandler(async (req, res) => {
   // src by SRT X CHEATS. Copy right SRT X CHEATS
   }
   const custom = await getCustomProductRaw(sku);
-  if (!custom) return res.status(404).json({ success: false, error: 'Unknown sku' });
+  if (!custom) {
+    // already deleted (the admin list was out of date): clean up leftovers, refresh caches, report success
+    await db().collection('productStatus').doc(sku).delete().catch(() => {});
+    invalidateCustomProductCache();
+    invalidateMaintenanceCache();
+    return res.json({ success: true, sku, alreadyDeleted: true });
+  }
 
   if (custom.stockMode) await deleteAllKeys(sku);
   await deleteCustomProduct(sku);
@@ -1473,11 +1479,28 @@ async function removeCustomDocs(docs) {
 // delete ONE product with ALL its durations (same product name = "row")
 router.post('/products/delete-group', asyncHandler(async (req, res) => {
   const row = String(req.body?.row || '').trim();
-  if (!row) return res.status(400).json({ success: false, error: 'Product name (row) is required' });
-  const snap = await db().collection('customProducts').where('row', '==', row).get();
-  if (snap.empty) return res.status(404).json({ success: false, error: 'No custom product with that name' });
-  const deleted = await removeCustomDocs(snap.docs);
-  telegramNotify(`🗑 <b>Product deleted</b>\n${esc(row)} — ${deleted} duration(s)\nBy ${esc(req.email || 'admin')}`);
+  const skus = Array.isArray(req.body?.skus) ? [...new Set(req.body.skus.map((x) => String(x || '').trim()).filter(Boolean))].slice(0, 200) : [];
+  if (!row && !skus.length) return res.status(400).json({ success: false, error: 'Product name or skus required' });
+  const found = new Map();
+  // exact skus shown in the admin list
+  for (const sku of skus) {
+    if (CATALOG[sku]) continue;
+    const d = await db().collection('customProducts').doc(sku).get();
+    if (d.exists) found.set(sku, d);
+  }
+  // plus every duration saved under the same name (row or name)
+  if (row) {
+    for (const field of ['row', 'name']) {
+      const q = await db().collection('customProducts').where(field, '==', row).get();
+      q.forEach((d) => found.set(d.id, d));
+    }
+  }
+  const deleted = await removeCustomDocs([...found.values()]);
+  // anything in the list that was already gone: clean leftovers so the list stops showing it
+  for (const sku of skus) if (!found.has(sku) && !CATALOG[sku]) await db().collection('productStatus').doc(sku).delete().catch(() => {});
+  invalidateCustomProductCache();
+  invalidateMaintenanceCache();
+  if (deleted) telegramNotify(`🗑 <b>Product deleted</b>\n${esc(row || skus[0])} — ${deleted} duration(s)\nBy ${esc(req.email || 'admin')}`);
   res.json({ success: true, row, deleted });
 }));
 
