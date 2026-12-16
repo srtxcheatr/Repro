@@ -37,6 +37,7 @@ import { asyncHandler } from './src/asyncHandler.js';
 // src by SRT X CHEATS. Copy right SRT X CHEATS
 import { policyCache } from './src/sharedCaches.js';
 import { loadVersions } from './src/versions.js';
+import { startPriceSyncScheduler, syncNow } from './src/priceSync.js';
 
 const app = express();
 app.disable('x-powered-by');
@@ -146,6 +147,14 @@ app.get('/api/catalog', userCors, asyncHandler(async (req, res) => {
   res.json({ success: true, catalog });
 }));
 
+// Optional external cron (Render free tier sleeps): GET /api/cron/price-sync?secret=...
+app.get('/api/cron/price-sync', asyncHandler(async (req, res) => {
+  const secret = process.env.CRON_SECRET || '';
+  if (!secret || req.query.secret !== secret) return res.status(404).end();
+  const r = await syncNow('cron');
+  res.json({ success: r.ok, products: r.products, created: r.created, updated: r.updated, priceChanges: r.priceChanges, error: r.error });
+}));
+
 app.get('/api/policy', userCors, asyncHandler(async (req, res) => {
   res.json({ success: true, ...(await policyCache.get()) });
 // src by SRT X CHEATS. Copy right SRT X CHEATS
@@ -193,6 +202,7 @@ app.listen(PORT, () => {
   registerPublicWebhook().catch(() => {});
   registerDepositWebhook().catch(() => {});
   startHealthMonitor();
+  startPriceSyncScheduler();   // provider product + price fetch every 4 hours
   // src by SRT X CHEATS. Copy right SRT X CHEATS
   if (gloryConfigured() && process.env.GLORY_DIAG_ON_START !== '0') {
     setTimeout(() => diagnoseGlory().then((l) => l.forEach((x) => console.log('[glory-diag]', x))).catch(() => {}), 3000);
