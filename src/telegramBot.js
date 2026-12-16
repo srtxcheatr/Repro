@@ -73,6 +73,7 @@ const HELP =
   '/getdetail — get a user\'s details\n' +
   '/mode — change mode (user / pro reseller)\n' +
   '/prolist — list of every pro reseller\n' +
+  '/proidsee — list of every PRO ID (user name + password login) account\n' +
   '/blocked — IPs blocked for 15 min after a failed pro login\n' +
   '/unblock — unblock an IP (<code>/unblock 1.2.3.4</code> or <code>/unblock all</code>)\n' +
   '/notifytest — test that every alert bot can reach you\n' +
@@ -100,6 +101,7 @@ export async function handleMessage(msg) {
     if (cmd === 'cancel') { sessions.delete(key); return void (await say(chat, '❎ Cancelled.')); }
     if (cmd === 'alluserbalance') { sessions.delete(key); return reportBalances(chat); }
     if (cmd === 'alluserslist') { sessions.delete(key); return reportActiveUsers(chat); }
+    if (cmd === 'proidsee') { sessions.delete(key); return reportProIds(chat); }
     if (cmd === 'prolist') { sessions.delete(key); return reportProList(chat); }
     if (cmd === 'blocked') { sessions.delete(key); return reportBlocked(chat); }
     if (cmd === 'unblock') {
@@ -171,6 +173,27 @@ async function reportProList(chat) {
         `   💰 ${esc(nrp(r.balance))} · 🛒 spent ${esc(nrp(r.totalSpent))} · 🔑 ${Number(r.totalKeysBought || 0)} keys\n   🆔 <code>${esc(r.uid)}</code>`;
     });
     await sayMany(chat, chunkBlocks(header, blocks), `…list cut after ${MAX_LIST_MESSAGES} messages (${rows.length} pro resellers). Use the admin panel for the rest.`);
+  } catch (e) { await say(chat, `⚠️ <b>Failed:</b> ${esc(e.message)}`); }
+}
+
+async function reportProIds(chat) {
+  try {
+    await getNrpPerUsd({ fresh: true });
+    const logins = await db().collection('proLogins').get();
+    const accts = logins.docs.map((d) => ({ username: d.id, ...d.data() })).filter((a) => a.uid);
+    const users = await Promise.all(accts.map((a) => db().collection('users').doc(a.uid).get().catch(() => null)));
+    const rows = accts.map((a, i) => ({ ...a, u: users[i] && users[i].exists ? users[i].data() : {} }))
+      .sort((x, y) => String(y.createdAt || '').localeCompare(String(x.createdAt || '')));
+    const header = `🆔 <b>PRO ID LIST</b>\nTotal PRO ID accounts: <b>${rows.length}</b> (disabled: ${rows.filter((r) => r.disabled).length})`;
+    if (!rows.length) return void (await say(chat, `${header}\n\nNo PRO ID has been created yet.`));
+    const blocks = rows.map((r, i) => {
+      const kind = r.u.role === 'sub_reseller' ? 'SUB RESELLER' : (r.u.role === 'pro_reseller' ? 'PRO RESELLER' : roleTag(r.u.role));
+      return `${i + 1}. <b>${esc(r.u.profileName || r.name || r.username)}</b> · ${esc(kind)}${r.disabled ? ' · ⛔ disabled' : ''}${r.u.ban ? ' 🚫' : ''}\n` +
+        `   👤 login <code>${esc(r.username)}</code>\n` +
+        `   💰 ${esc(nrp(r.u.balance))} · 🔑 ${Number(r.u.totalKeysBought || 0)} keys${r.lastLoginAt ? ` · last login ${esc(String(r.lastLoginAt).slice(0, 10))}` : ''}\n` +
+        `   🆔 <code>${esc(r.uid)}</code>`;
+    });
+    await sayMany(chat, chunkBlocks(header, blocks), `…list cut after ${MAX_LIST_MESSAGES} messages (${rows.length} accounts). Use the admin panel (Pro IDs tab) for the rest.`);
   } catch (e) { await say(chat, `⚠️ <b>Failed:</b> ${esc(e.message)}`); }
 }
 

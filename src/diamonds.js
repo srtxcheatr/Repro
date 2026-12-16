@@ -24,13 +24,26 @@ export const PRO_PACKAGES = parsePackages(process.env.PRO_DIAMOND_PACKAGES) || [
 export const fmtDiamonds = (n) => `${DIAMOND} ${Number(n || 0).toLocaleString('en-US')}`;
 export const fmtRs = (n) => `Rs ${Number(n || 0).toLocaleString('en-US')}`;
 
-// What a deposit of `amount` Rs is worth for this role. `diamonds` (optional) must match the chosen package.
+// Deposit rules (1 Rs = 1 NRP credit):
+//   USER          pays Rs X       -> gets X NRP                     ($4 = Rs 100 when 1$ = 25 NRP)
+//   PRO RESELLER  pays X + 10%    -> gets X NRP                     ($4 = 100 NRP costs Rs 110, 200 NRP costs Rs 220 ...)
+// The website sends `amount` (Rs paid) and, for a pro, `diamonds` (NRP that should be credited).
+export const PRO_DEPOSIT_FEE_PCT = Number(process.env.PRO_DEPOSIT_FEE_PCT ?? 10) >= 0 ? Number(process.env.PRO_DEPOSIT_FEE_PCT ?? 10) : 10;
+export const proPayFor = (credit) => Math.ceil(Number(credit) * (1 + PRO_DEPOSIT_FEE_PCT / 100) - 1e-9);
+
 export function depositQuote(role, amount, diamonds) {
   amount = Number(amount);
   if (role === 'pro_reseller') {
-    const p = PRO_PACKAGES.find((x) => x.pay === amount && (diamonds == null || diamonds === '' || Number(diamonds) === x.diamonds));
-    if (!p) return { ok: false, error: 'Please choose one of the Pro diamond packages: ' + PRO_PACKAGES.map((x) => `${x.diamonds} diamonds = Rs ${x.pay}`).join(', ') + '.' };
-    return { ok: true, pay: p.pay, diamonds: p.diamonds, package: true };
+    if (diamonds == null || diamonds === '') {                    // e.g. the Telegram deposit flow: only the Rs paid is known
+      const credit = Math.floor(amount / (1 + PRO_DEPOSIT_FEE_PCT / 100) + 1e-9);
+      if (!(credit > 0)) return { ok: false, error: 'Deposit amount is too small.' };
+      return { ok: true, pay: amount, diamonds: credit, package: false };
+    }
+    const credit = Number(diamonds);
+    if (!Number.isInteger(credit) || credit <= 0) return { ok: false, error: 'Choose how much credit you want to add.' };
+    const pay = proPayFor(credit);
+    if (amount !== pay) return { ok: false, error: `For ${credit} NRP a Pro pays Rs ${pay} (includes the ${PRO_DEPOSIT_FEE_PCT}% charge).` };
+    return { ok: true, pay, diamonds: credit, package: false };
   }
   return { ok: true, pay: amount, diamonds: amount, package: false };
 }
