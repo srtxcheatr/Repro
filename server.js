@@ -38,6 +38,7 @@ import { asyncHandler } from './src/asyncHandler.js';
 import { policyCache } from './src/sharedCaches.js';
 import { loadVersions } from './src/versions.js';
 import { latestForEndpoint } from './src/notify.js';
+import { getFx } from './src/fxRates.js';
 import { startProviderPriceScheduler, syncNow as syncProviderPrices } from './src/providerPricing.js';
 
 const app = express();
@@ -139,7 +140,8 @@ app.get('/api/ip-status/check', (req, res) => {
 });
 
 app.get('/api/currency', userCors, asyncHandler(async (req, res) => {
-  res.json({ success: true, nrpPerUsd: await getNrpPerUsd(), symbol: '$' });
+  // fx = live USDT / INR / BDT per 1 NRP for the profile.php display-currency choice (null if no source answered)
+  res.json({ success: true, nrpPerUsd: await getNrpPerUsd(), symbol: '$', fx: await getFx().catch(() => null) });
 }));
 
 app.get('/api/catalog', userCors, asyncHandler(async (req, res) => {
