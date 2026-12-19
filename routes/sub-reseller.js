@@ -1,5 +1,5 @@
 // SUB RESELLER: only a PRO RESELLER can create them (800 diamonds each), set their profit %, and send them balance.
-//   sub price = pro price + profit %   (e.g. 5.5 + 10% = 6.05)  -> 5.5 stays with the dashboard owner, 0.55 goes to the pro
+//   sub price = pro price + profit % (10..100, change any time)   (e.g. 5 + 10% = 5.50)  -> 5 stays with the dashboard owner, 0.50 goes to the pro
 import express from 'express';
 import admin from 'firebase-admin';
 import { asyncHandler } from '../src/asyncHandler.js';
@@ -7,7 +7,7 @@ import { db, requireFirebaseUid, userCors } from '../src/firebase.js';
 import { rateLimit } from '../src/security.js';
 import { invalidateUserDoc } from '../src/userCache.js';
 import { createManagedAccount, resetPassword, setLoginDisabled } from '../src/managedAccounts.js';
-import { SUB_CREATE_COST, SUB_MIN_TRANSFER, SUB_PROFIT_STEPS, MAX_TRANSFER, cleanProfitPercent, r2 } from '../src/pricing.js';
+import { SUB_CREATE_COST, SUB_MIN_TRANSFER, SUB_PROFIT_STEPS, SUB_PROFIT_MIN, SUB_PROFIT_MAX, MAX_TRANSFER, cleanSetPercent, r2 } from '../src/pricing.js';
 import { telegramNotify, esc } from '../src/telegram.js';
 
 const router = express.Router();
@@ -33,14 +33,14 @@ router.get('/me', asyncHandler(async (req, res) => {
   const subs = q.docs.filter((x) => x.data().role === 'sub_reseller').map((x) => rowOf(x.id, x.data()))
     .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
   res.json({
-    success: true, cost: SUB_CREATE_COST, minTransfer: SUB_MIN_TRANSFER, percents: SUB_PROFIT_STEPS,
+    success: true, cost: SUB_CREATE_COST, minTransfer: SUB_MIN_TRANSFER, percents: SUB_PROFIT_STEPS, minPercent: SUB_PROFIT_MIN, maxPercent: SUB_PROFIT_MAX,
     balance: r2(req.pro.balance || 0), earnings: r2(req.pro.subEarnings || 0), subs,
   });
 }));
 
 router.post('/create', rateLimit({ windowMs: 10 * 60_000, max: 10, name: 'sub-create' }), asyncHandler(async (req, res) => {
-  const pct = req.body?.percent === undefined ? 10 : cleanProfitPercent(req.body.percent);
-  if (pct == null) return res.status(400).json({ success: false, error: `Profit must be one of ${SUB_PROFIT_STEPS.join(', ')} %.` });
+  const pct = req.body?.percent === undefined ? 10 : cleanSetPercent(req.body.percent);
+  if (pct == null) return res.status(400).json({ success: false, error: `Profit must be a whole number from ${SUB_PROFIT_MIN} to ${SUB_PROFIT_MAX} %.` });
   const proRef = db().collection('users').doc(req.uid);
   const now = new Date().toISOString();
   const out = await db().runTransaction(async (tx) => {
@@ -78,8 +78,8 @@ async function ownSub(req, res) {
 }
 
 router.post('/percent', asyncHandler(async (req, res) => {
-  const pct = cleanProfitPercent(req.body?.percent);
-  if (pct == null) return res.status(400).json({ success: false, error: `Profit must be one of ${SUB_PROFIT_STEPS.join(', ')} %.` });
+  const pct = cleanSetPercent(req.body?.percent);
+  if (pct == null) return res.status(400).json({ success: false, error: `Profit must be a whole number from ${SUB_PROFIT_MIN} to ${SUB_PROFIT_MAX} %.` });
   const sub = await ownSub(req, res); if (!sub) return;
   await db().collection('users').doc(sub.id).set({ profitPercent: pct }, { merge: true });
   invalidateUserDoc(sub.id, { history: false });
@@ -87,8 +87,8 @@ router.post('/percent', asyncHandler(async (req, res) => {
 }));
 
 router.post('/percent-all', asyncHandler(async (req, res) => {
-  const pct = cleanProfitPercent(req.body?.percent);
-  if (pct == null) return res.status(400).json({ success: false, error: `Profit must be one of ${SUB_PROFIT_STEPS.join(', ')} %.` });
+  const pct = cleanSetPercent(req.body?.percent);
+  if (pct == null) return res.status(400).json({ success: false, error: `Profit must be a whole number from ${SUB_PROFIT_MIN} to ${SUB_PROFIT_MAX} %.` });
   const q = await db().collection('users').where('parentUid', '==', req.uid).limit(300).get();
   const b = db().batch(); let n = 0;
   q.docs.filter((x) => x.data().role === 'sub_reseller').forEach((x) => { b.set(x.ref, { profitPercent: pct }, { merge: true }); n++; });

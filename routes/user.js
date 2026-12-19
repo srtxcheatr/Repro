@@ -27,6 +27,7 @@ import { isResellerTier, proPublicState, RESELLER_MIN_DEPOSIT, PRO_MIN_DEPOSIT, 
 import { createQrTopup, validateTxCode } from '../src/topupQr.js';
 import { depositBotConfigured, createDepositLink } from '../src/depositBot.js';
 import { PRO_DEPOSIT_FEE_PCT } from '../src/diamonds.js';
+import { attachReferral, normalizeRefCode, referrerOf, withReferralFee, FEE_PERCENT } from '../src/referral.js';
 
 // src by SRT X CHEATS. Copy right SRT X CHEATS
 const router = express.Router();
@@ -91,6 +92,9 @@ router.post('/init', asyncHandler(async (req, res) => {
     if (Object.keys(patch).length) await userRef.set(patch, { merge: true });
   // src by SRT X CHEATS. Copy right SRT X CHEATS
   }
+  // refer link: link this (still unused) account to the person who invited it
+  const refCode = normalizeRefCode(req.body?.refCode);
+  if (refCode) await attachReferral(req.uid, refCode);
   invalidateUserDoc(req.uid, { history: false });
   res.json({ success: true, isNewUser });
 }));
@@ -151,7 +155,7 @@ router.get('/balance', asyncHandler(async (req, res) => {
     proReseller: proPublicState(data),
     managed: !!data.managed,                           // username/password (Pro login) account
     loginName: data.managed ? (data.loginName || '') : '',
-    depositFeePct: (data.role === 'pro_reseller') ? PRO_DEPOSIT_FEE_PCT : 0,   // a pro pays this % extra on every deposit
+    depositFeePct: (data.role === 'pro_reseller' || data.role === 'sub_reseller') ? PRO_DEPOSIT_FEE_PCT : 0,   // a pro pays this % extra on every deposit
     totalKeysBought: Number(data.totalKeysBought || 0),
     totalSpent: Number(data.totalSpent || 0),
     // src by SRT X CHEATS. Copy right SRT X CHEATS
@@ -180,7 +184,11 @@ router.get('/catalog', asyncHandler(async (req, res) => {
   const snap = await getUserDoc(req.uid);
   const role = snap.exists ? (snap.data.role || 'user') : 'user';
   const opts = { profitPercent: snap.exists ? snap.data.profitPercent : undefined };   // sub reseller: pro price + the pro's profit %
-  res.json({ success: true, role, catalog: await getLiveCatalog(role, opts) });
+  const catalog = await getLiveCatalog(role, opts);
+  // a REFERRED account pays its own price + 1 % (the 1 % goes to the person who invited it): show the real total
+  const ref = snap.exists ? await referrerOf({ ...snap.data, role }) : null;
+  if (ref) for (const k of Object.keys(catalog)) { const p = catalog[k]; if (p && Number(p.price) > 0) catalog[k] = { ...p, price: withReferralFee(p.price).total, basePrice: Number(p.price) }; }
+  res.json({ success: true, role, referralFeePct: ref ? FEE_PERCENT : 0, catalog });
 }));
 
 router.post('/profile', asyncHandler(async (req, res) => {

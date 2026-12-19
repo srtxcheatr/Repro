@@ -3,9 +3,8 @@ import express from 'express';
 import { asyncHandler } from '../src/asyncHandler.js';
 import { db, requireFirebaseUid, userCors } from '../src/firebase.js';
 import { rateLimit } from '../src/security.js';
-import { isResellerTier } from '../src/proTier.js';
 import { getUserDoc } from '../src/userCache.js';
-import { ensureRefCode, findReferrer, normalizeRefCode, transferToReferral, CASHBACK_PERCENT } from '../src/referral.js';
+import { ensureRefCode, findReferrer, normalizeRefCode, transferToReferral, roleCanRefer, FEE_PERCENT } from '../src/referral.js';
 
 const router = express.Router();
 router.use(userCors);
@@ -21,11 +20,11 @@ router.get('/check', rateLimit({ windowMs: 10 * 60_000, max: 30, name: 'ref-chec
 
 router.use(requireFirebaseUid);
 
-// My referral dashboard: my code, my referred users, what I earned.  (resellers / pro only)
+// My referral dashboard: my code, my referred users, what I earned.  (user / reseller / pro reseller)
 router.get('/me', asyncHandler(async (req, res) => {
   const snap = await getUserDoc(req.uid);
   const d = snap.exists ? snap.data : {};
-  const out = { success: true, role: d.role || 'user', eligible: isResellerTier(d.role), percent: CASHBACK_PERCENT, referredBy: null };
+  const out = { success: true, role: d.role || 'user', eligible: roleCanRefer(d), percent: FEE_PERCENT, balance: Math.round(Number(d.balance || 0) * 100) / 100, referredBy: null };
   if (d.referredBy) {
     const r = await db().collection('users').doc(d.referredBy).get();
     out.referredBy = r.exists ? { name: firstName(r.data().profileName) } : null;
@@ -37,13 +36,13 @@ router.get('/me', asyncHandler(async (req, res) => {
   out.referrals = q.docs.map((x) => {
     const u = x.data();
     return { uid: x.id, name: u.profileName || '', email: maskEmail(u.email), joinedAt: u.referredAt || u.createdAt || '',
-      balance: Number(u.balance || 0), keys: Number(u.totalKeysBought || 0), spent: Number(u.totalSpent || 0), cashback: Number(u.referralCashbackGiven || 0) };
+      balance: Number(u.balance || 0), keys: Number(u.totalKeysBought || 0), spent: Number(u.totalSpent || 0), role: u.role || 'user', fee: Number(u.referralFeePaid || 0) };
   }).sort((a, b) => String(b.joinedAt).localeCompare(String(a.joinedAt)));
   res.json(out);
 }));
 
 router.post('/transfer', rateLimit({ windowMs: 10 * 60_000, max: 30, name: 'ref-transfer' }), asyncHandler(async (req, res) => {
-  const r = await transferToReferral(req.uid, String(req.body?.toUid || ''), req.body?.amount);
+  const r = await transferToReferral(req.uid, String(req.body?.toUid || ''), Number(req.body?.amount));
   if (!r.ok) return res.status(r.status).json({ success: false, error: r.error });
   res.json({ success: true, balance: r.fromBalance, toName: r.toName });
 }));

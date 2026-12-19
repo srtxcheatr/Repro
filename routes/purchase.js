@@ -10,6 +10,7 @@ import { catalogFind, getMaintenanceForSku, findCustomProductFresh, adjustCustom
 import { telegramNotify, telegramFormat } from '../src/telegram.js';
 import { fetchRealKey } from '../src/upstream.js';
 import { refreshForPurchase } from '../src/providerPricing.js';
+import { referrerOf, withReferralFee, creditReferrerInTx, roleCanRefer } from '../src/referral.js';
 import { logSale } from '../src/autoPrice.js';
 import { takeKeyInTx } from '../src/stockKeys.js';
 // src by SRT X CHEATS. Copy right SRT X CHEATS
@@ -106,7 +107,8 @@ router.post('/checkout/start', asyncHandler(async (req, res) => {
     // src by SRT X CHEATS. Copy right SRT X CHEATS
     const opts = { profitPercent: userData.profitPercent };
     let roleProduct = catalogFind(sku, role, opts) || await findCustomProductFresh(sku, role, opts) || product;
-    const realPrice = Math.round(Number(roleProduct.price) * 100) / 100;
+    const basePriceQ = Math.round(Number(roleProduct.price) * 100) / 100;
+    const realPrice = (await referrerOf({ ...userData, role })) ? withReferralFee(basePriceQ).total : basePriceQ;   // referred buyer: own price + 1 %
 
     if (balance < realPrice) {
       const strikes = Number(userData.lowBalanceStrikes || 0) + 1;
@@ -213,6 +215,8 @@ async function runCheckoutJob(jobId, uid, email, sku, buyerName, buyerWa, androi
   let realPrice = 0;
   let parentUid = '';
   let proBase = 0;          // sub reseller: the PRO price that belongs to the dashboard owner
+  let basePrice = 0;        // the buyer's own price; a REFERRED buyer pays basePrice + 1 % (realPrice = what is charged)
+  let refUid = '';          // who invited this buyer (gets the 1 %)
   let opts = {};
 
   // src by SRT X CHEATS. Copy right SRT X CHEATS
@@ -221,6 +225,8 @@ async function runCheckoutJob(jobId, uid, email, sku, buyerName, buyerWa, androi
     role = roleSnap.exists ? (roleSnap.data().role || 'user') : 'user';
     if (role === 'sub_reseller') parentUid = String(roleSnap.data().parentUid || '');
     opts = { profitPercent: roleSnap.exists ? roleSnap.data().profitPercent : undefined };
+    const refInfo = roleSnap.exists ? await referrerOf({ ...roleSnap.data(), role }) : null;
+    refUid = refInfo ? refInfo.uid : '';
     product = catalogFind(sku, role, opts);
     if (!product) {
       // src by SRT X CHEATS. Copy right SRT X CHEATS
@@ -245,7 +251,8 @@ async function runCheckoutJob(jobId, uid, email, sku, buyerName, buyerWa, androi
       }
     }
     // src by SRT X CHEATS. Copy right SRT X CHEATS
-    realPrice = Math.round(Number(product.price) * 100) / 100;
+    basePrice = Math.round(Number(product.price) * 100) / 100;
+    realPrice = refUid ? withReferralFee(basePrice).total : basePrice;   // referred buyer: own price + 1 %
     proBase = Number(product.proBasePrice) || 0;
 
     const liveStatus = await getMaintenanceForSku(sku);
@@ -284,6 +291,12 @@ async function runCheckoutJob(jobId, uid, email, sku, buyerName, buyerWa, androi
       const snap = await tx.get(userRef);
       const parentRef = role === 'sub_reseller' && parentUid ? db().collection('users').doc(parentUid) : null;
       const parentSnap = parentRef ? await tx.get(parentRef) : null;   // all reads happen before any write
+      const refRef = refUid ? db().collection('users').doc(refUid) : null;
+      const refSnap = refRef ? await tx.get(refRef) : null;
+      const refOk = !!(refSnap && refSnap.exists && roleCanRefer(refSnap.data()));
+      const feeOf = (b) => (refOk ? withReferralFee(b).fee : 0);
+      let fee = feeOf(basePrice);
+      realPrice = Math.round((basePrice + fee) * 100) / 100;
       const currentBalance = snap.exists ? Number(snap.data().balance || 0) : 0;
 // src by SRT X CHEATS. Copy right SRT X CHEATS
 
@@ -305,7 +318,7 @@ async function runCheckoutJob(jobId, uid, email, sku, buyerName, buyerWa, androi
           bought = await fetchRealKey(sku, product, androidId);
           fresh = await findCustomProductFresh(sku, role, opts).catch(() => null);
           // charge the live price, even if the balance goes below zero (key is already bought)
-          if (Number(fresh?.price) > 0) { realPrice = Math.round(Number(fresh.price) * 100) / 100; proBase = Number(fresh.proBasePrice) || proBase; }
+          if (Number(fresh?.price) > 0) { basePrice = Math.round(Number(fresh.price) * 100) / 100; fee = feeOf(basePrice); realPrice = Math.round((basePrice + fee) * 100) / 100; proBase = Number(fresh.proBasePrice) || proBase; }
         }
         key = bought;
       }
@@ -316,7 +329,7 @@ async function runCheckoutJob(jobId, uid, email, sku, buyerName, buyerWa, androi
       const newBalance = Math.round((currentBalance - realPrice) * 100) / 100;
       const historyEntry = {
         at: new Date().toISOString(), sku, row: product.row, name: product.name, duration: product.duration,
-        price: realPrice, key, buyerName, buyerWa,
+        price: realPrice, key, buyerName, buyerWa, ...(fee ? { refFee: fee } : {}),
       };
       // src by SRT X CHEATS. Copy right SRT X CHEATS
       const purchaseHistory = snap.exists ? (snap.data().purchaseHistory || []) : [];
@@ -337,22 +350,25 @@ async function runCheckoutJob(jobId, uid, email, sku, buyerName, buyerWa, androi
           }, { merge: true });
         }
       }
+      // REFER & EARN: the extra 1 % goes to the person who invited this buyer (same transaction)
+      if (fee > 0 && refOk) creditReferrerInTx(tx, refRef, refSnap.data(), { fee, buyerName: buyerName || snap.data().profileName || email, what: `${product.name} ${product.duration || ''}`.trim(), price: realPrice });
       tx.set(userRef, {
+        ...(fee > 0 && refOk ? { referralFeePaid: r2(Number(snap.data().referralFeePaid || 0) + fee) } : {}),
         ...(profit ? { profitGenerated: r2(Number(snap.data().profitGenerated || 0) + profit) } : {}),
         balance: newBalance, purchaseHistory,
         // src by SRT X CHEATS. Copy right SRT X CHEATS
         totalKeysBought: admin.firestore.FieldValue.increment(1),
         totalSpent: admin.firestore.FieldValue.increment(realPrice),
       }, { merge: true });
-      return { key, newBalance, currentBalance, entry: historyEntry, profit };
+      return { key, newBalance, currentBalance, entry: historyEntry, profit, fee: refOk ? fee : 0 };
     // src by SRT X CHEATS. Copy right SRT X CHEATS
     });
     // The key is already paid for and saved at this point - a cache hiccup must never turn
     // a successful purchase into "Purchase rejected" or skip the success alert below.
-    try { if (product.stockMode) adjustCustomStock(sku, -1); invalidateUserDoc(uid); if (result.profit && parentUid) invalidateUserDoc(parentUid, { history: false, balance: true }); leaderboardCache.invalidate(); } catch (e) { console.error('[purchase] cache invalidate failed', e?.message || e); }
+    try { if (product.stockMode) adjustCustomStock(sku, -1); invalidateUserDoc(uid); if (result.profit && parentUid) invalidateUserDoc(parentUid, { history: false, balance: true }); if (result.fee && refUid) invalidateUserDoc(refUid, { history: false, balance: true }); leaderboardCache.invalidate(); } catch (e) { console.error('[purchase] cache invalidate failed', e?.message || e); }
 
     // owner revenue: for a sub reseller only the pro price counts (the margin belongs to the pro)
-    await logSale({ sku, product, role: role === 'sub_reseller' ? 'pro_reseller' : role, total: realPrice - (result.profit || 0), costNpr: fresh?.costNpr, keys: [result.key] });
+    await logSale({ sku, product, role: role === 'sub_reseller' ? 'pro_reseller' : role, total: realPrice - (result.profit || 0) - (result.fee || 0), costNpr: fresh?.costNpr, keys: [result.key] });
 
     setJob(jobId, { percent: 100, label: 'Delivered!', done: true, success: true, key: result.key, newBalance: result.newBalance, entry: result.entry });
 // src by SRT X CHEATS. Copy right SRT X CHEATS
