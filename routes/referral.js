@@ -4,7 +4,7 @@ import { asyncHandler } from '../src/asyncHandler.js';
 import { db, requireFirebaseUid, userCors } from '../src/firebase.js';
 import { rateLimit } from '../src/security.js';
 import { getUserDoc } from '../src/userCache.js';
-import { ensureRefCode, findReferrer, normalizeRefCode, transferToReferral, roleCanRefer, FEE_PERCENT } from '../src/referral.js';
+import { ensureRefCode, findReferrer, attachReferral, normalizeRefCode, transferToReferral, roleCanRefer, FEE_PERCENT } from '../src/referral.js';
 
 const router = express.Router();
 router.use(userCors);
@@ -19,6 +19,14 @@ router.get('/check', rateLimit({ windowMs: 10 * 60_000, max: 30, name: 'ref-chec
 }));
 
 router.use(requireFirebaseUid);
+
+// After ANY login (email or Google): the page sends the code it remembered from the refer link. Works only for brand-new accounts.
+router.post('/claim', rateLimit({ windowMs: 10 * 60_000, max: 20, name: 'ref-claim' }), asyncHandler(async (req, res) => {
+  const code = normalizeRefCode(req.body?.code);
+  if (!code) return res.json({ success: true, applied: false, reason: 'no_code' });
+  const r = await attachReferral(req.uid, code);
+  res.json({ success: true, applied: !!r.ok, reason: r.reason || '', by: r.ok ? firstName(r.name) : '' });
+}));
 
 // My referral dashboard: my code, my referred users, what I earned.  (user / reseller / pro reseller)
 router.get('/me', asyncHandler(async (req, res) => {
