@@ -26,14 +26,14 @@ export const fmtRs = (n) => `Rs ${Number(n || 0).toLocaleString('en-US')}`;
 
 // Deposit rules (1 Rs = 1 NRP credit):
 //   USER          pays Rs X       -> gets X NRP                     ($4 = Rs 100 when 1$ = 25 NRP)
-//   PRO RESELLER  pays X + 10%    -> gets X NRP                     ($4 = 100 NRP costs Rs 110, 200 NRP costs Rs 220 ...)
+//   PRO / SUB RESELLER  pays X + 10%    -> gets X NRP                     ($4 = 100 NRP costs Rs 110, 200 NRP costs Rs 220 ...)
 // The website sends `amount` (Rs paid) and, for a pro, `diamonds` (NRP that should be credited).
 export const PRO_DEPOSIT_FEE_PCT = Number(process.env.PRO_DEPOSIT_FEE_PCT ?? 10) >= 0 ? Number(process.env.PRO_DEPOSIT_FEE_PCT ?? 10) : 10;
 export const proPayFor = (credit) => Math.ceil(Number(credit) * (1 + PRO_DEPOSIT_FEE_PCT / 100) - 1e-9);
 
 export function depositQuote(role, amount, diamonds) {
   amount = Number(amount);
-  if (role === 'pro_reseller') {
+  if (role === 'pro_reseller' || role === 'sub_reseller') {   // a sub reseller tops up exactly like a pro (same charge)
     if (diamonds == null || diamonds === '') {                    // e.g. the Telegram deposit flow: only the Rs paid is known
       const credit = Math.floor(amount / (1 + PRO_DEPOSIT_FEE_PCT / 100) + 1e-9);
       if (!(credit > 0)) return { ok: false, error: 'Deposit amount is too small.' };

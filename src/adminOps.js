@@ -283,7 +283,7 @@ export async function revenueReport() {
 export function totalLoaded(d) {
   const log = Array.isArray(d.adminLog) ? d.adminLog : [];
   // refunds, annulments and cashback also add balance but are not money the user paid in
-  const notMoneyIn = /refund|annul|cashback|reward|redeem/i;
+  const notMoneyIn = /refund|annul|cashback|referral|transfer from|reward|redeem/i;
   const loaded = log.reduce((s, e) => s + (Number(e.delta) > 0 && !notMoneyIn.test(String(e.note || '')) ? Number(e.delta) : 0), 0);
   return loaded || (Number(d.totalSpent || 0) + Number(d.balance || 0));
 }
