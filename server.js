@@ -21,6 +21,7 @@ import supportRoutes from './routes/support.js';
 import proLoginRoutes from './routes/pro-login.js';
 import proIdRoutes from './routes/pro-id.js';
 import subResellerRoutes from './routes/sub-reseller.js';
+import referralRoutes from './routes/referral.js';
 import { registerPublicWebhook } from './src/publicBot.js';
 import { registerDepositWebhook } from './src/depositBot.js';
 import { startHealthMonitor } from './src/healthMonitor.js';
@@ -173,6 +174,7 @@ app.use('/api/user', userRoutes);
 app.use('/api/pro-login', proLoginRoutes);
 app.use('/api/pro-id', proIdRoutes);
 app.use('/api/sub-reseller', subResellerRoutes);
+app.use('/api/referral', referralRoutes);
 app.use('/api/admin', adminRoutes);
 // src by SRT X CHEATS. Copy right SRT X CHEATS
 app.use('/api/employee', employeeRoutes);
