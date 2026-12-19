@@ -76,24 +76,29 @@ export async function referrerOf(buyerData) {
   } catch (e) { console.warn('[referral] referrerOf failed:', e?.message || e); return null; }
 }
 
-// Called from /api/user/init: link a NEW (still unused) account to the referrer. Never throws, never blocks sign-up.
+// Called from /api/user/init and /api/referral/claim: link a NEW (still unused) account to the referrer. Never throws.
+// Returns { ok, reason, name }  reason: invalid_code | self | already_referred | not_new | loop | error
 export async function attachReferral(newUid, code) {
   try {
+    code = normalizeRefCode(code);
     const ref = await findReferrer(code);
-    if (!ref || ref.uid === newUid) return { ok: false };
+    if (!ref) return { ok: false, reason: 'invalid_code' };
+    if (ref.uid === newUid) return { ok: false, reason: 'self' };
     const userRef = db().collection('users').doc(newUid);
-    const done = await db().runTransaction(async (tx) => {
+    const out = await db().runTransaction(async (tx) => {
       const s = await tx.get(userRef);
       const d = s.exists ? s.data() : {};
-      if (d.referredBy || d.referredByFormer) return false;
-      if (Number(d.totalKeysBought || 0) > 0 || Number(d.totalSpent || 0) > 0) return false;   // only brand-new accounts
-      if (ref.data.referredBy === newUid) return false;                                       // no A <-> B loops
-      tx.set(userRef, { referredBy: ref.uid, referredByCode: normalizeRefCode(code), referredAt: new Date().toISOString() }, { merge: true });
-      return true;
+      if (d.referredBy || d.referredByFormer) return { ok: d.referredBy === ref.uid, reason: 'already_referred' };
+      if (Number(d.totalKeysBought || 0) > 0 || Number(d.totalSpent || 0) > 0) return { ok: false, reason: 'not_new' };   // only brand-new accounts
+      const created = Date.parse(d.createdAt || '');
+      if (created && Date.now() - created > 3 * 86400_000) return { ok: false, reason: 'not_new' };                          // account older than 3 days
+      if (ref.data.referredBy === newUid) return { ok: false, reason: 'loop' };                                              // no A <-> B loops
+      tx.set(userRef, { referredBy: ref.uid, referredByCode: code, referredAt: new Date().toISOString() }, { merge: true });
+      return { ok: true, reason: '' };
     });
-    if (done) invalidateUserDoc(newUid, { history: false });
-    return { ok: done, name: ref.name };
-  } catch (e) { console.warn('[referral] attach failed:', e?.message || e); return { ok: false }; }
+    if (out.ok && !out.reason) invalidateUserDoc(newUid, { history: false });
+    return { ...out, name: ref.name };
+  } catch (e) { console.warn('[referral] attach failed:', e?.message || e); return { ok: false, reason: 'error' }; }
 }
 
 // Used INSIDE the purchase transaction (reads of the referrer must be done before any write): adds the fee to the referrer.
