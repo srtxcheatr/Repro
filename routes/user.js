@@ -94,9 +94,9 @@ router.post('/init', asyncHandler(async (req, res) => {
   }
   // refer link: link this (still unused) account to the person who invited it
   const refCode = normalizeRefCode(req.body?.refCode);
-  if (refCode) await attachReferral(req.uid, refCode);
+  const referral = refCode ? await attachReferral(req.uid, refCode) : null;
   invalidateUserDoc(req.uid, { history: false });
-  res.json({ success: true, isNewUser });
+  res.json({ success: true, isNewUser, referral: referral ? { ok: !!referral.ok, reason: referral.reason || '' } : null });
 }));
 
 // src by SRT X CHEATS. Copy right SRT X CHEATS
