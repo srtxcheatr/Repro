@@ -1,6 +1,7 @@
 import { db } from './firebase.js';
 import { invalidateCustomProductCache, invalidateMaintenanceCache } from './srt_storage_product.js';
 import { getConfig, clearProviderDown } from './providerPricing.js';
+import { sendNotification } from './notify.js';
 
 const RATE = Number(process.env.INR_TO_NPR || 1.6);
 const r2 = (n) => Math.round((n + Number.EPSILON) * 100) / 100;
@@ -60,11 +61,51 @@ export async function markOutOfStock(sku) {
     const ref = db().collection('productStatus').doc(sku);
     const d = (await ref.get()).data();
     if (d?.outOfStock && !d.outOfStockUntil) return; // keep a manual out-of-stock
-    const hours = (await getConfig().catch(() => null))?.intervalHours || 4;   // re-checked after the same 4 hours as the price sync
+    const cfg = await getConfig().catch(() => null);
+    const hours = cfg?.intervalHours || 4;   // re-checked after the same 4 hours as the price sync
+    const alreadyOut = !!(d?.outOfStock && d.outOfStockUntil > Date.now());
     await ref.set({ outOfStock: true, outOfStockUntil: Date.now() + hours * 3600000,
       outOfStockMessage: 'Out of stock — check back soon.' }, { merge: true });
     invalidateMaintenanceCache();
+    // one phone notification when the duration goes out of stock (not again for 12 h, so repeated tries do not spam)
+    if (!alreadyOut && cfg?.notifyMaintenance !== false && Date.now() - Number(d?.outOfStockNotifiedAt || 0) > 12 * 3600_000) {
+      const p = (await db().collection('customProducts').doc(sku).get().catch(() => null))?.data() || {};
+      const label = `${p.row || p.name || sku}${p.duration ? ' — ' + p.duration : ''}`;
+      await ref.set({ outOfStockNotifiedAt: Date.now() }, { merge: true });
+      sendNotification({ title: 'Out of stock', message: `${label} is out of stock at this time. We check again every ${hours} hours, thanks 🙏`, type: 'announcement' }).catch(() => {});
+    }
   } catch (e) { console.error('[autoPrice] out-of-stock mark failed', sku, e.message); }
+}
+
+// The supplier refused ONE product because of credits ("Insufficient credits to create this coupon"): only THIS product (all its
+// durations) shows "out of stock / not available" - never the whole store. Re-checked after the check interval (4 h).
+export async function markProductUnavailable(sku, product) {
+  try {
+    const cfg = await getConfig().catch(() => null);
+    const hours = cfg?.intervalHours || 4;
+    const pid = String(product?.pid ?? '').trim();
+    const skus = new Set([sku]);
+    if (pid) (await db().collection('customProducts').where('pid', '==', pid).get()).forEach((d) => skus.add(d.id));
+    const until = Date.now() + hours * 3600000;
+    let first = null;
+    for (const id of skus) {
+      const ref = db().collection('productStatus').doc(id);
+      const d = (await ref.get()).data();
+      if (d?.outOfStock && !d.outOfStockUntil) continue;                // keep a manual out-of-stock
+      if (first === null) first = d;
+      await ref.set({ outOfStock: true, outOfStockUntil: until, outOfStockMessage: 'This product is not available at this time. Check back soon.' }, { merge: true });
+    }
+    invalidateMaintenanceCache();
+    // one phone notification (not again for 12 h)
+    const ref0 = db().collection('productStatus').doc(sku);
+    const d0 = (await ref0.get()).data() || {};
+    const alreadyOut = !!(first && first.outOfStock && first.outOfStockUntil > Date.now());
+    if (!alreadyOut && cfg?.notifyMaintenance !== false && Date.now() - Number(d0.outOfStockNotifiedAt || 0) > 12 * 3600_000) {
+      await ref0.set({ outOfStockNotifiedAt: Date.now() }, { merge: true });
+      const name = product?.row || product?.name || sku;
+      sendNotification({ title: 'Out of stock', message: `${name} is not available at this time. We check again every ${hours} hours, thanks 🙏`, type: 'announcement' }).catch(() => {});
+    }
+  } catch (e) { console.error('[autoPrice] product unavailable mark failed', sku, e.message); }
 }
 
 export async function logSale({ sku, product, role, quantity = 1, total, costNpr, keys, uid = '', email = '', buyer = '', via = 'web' }) {
