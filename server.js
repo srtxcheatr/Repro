@@ -40,7 +40,7 @@ import { policyCache } from './src/sharedCaches.js';
 import { loadVersions } from './src/versions.js';
 import { latestForEndpoint } from './src/notify.js';
 import { getFx } from './src/fxRates.js';
-import { startProviderPriceScheduler, syncNow as syncProviderPrices } from './src/providerPricing.js';
+import { startProviderPriceScheduler, syncNow as syncProviderPrices, loadProviderDown } from './src/providerPricing.js';
 
 const app = express();
 app.disable('x-powered-by');
@@ -213,6 +213,7 @@ app.listen(PORT, () => {
   registerDepositWebhook().catch(() => {});
   startHealthMonitor();
   startProviderPriceScheduler();   // provider price list check every 4 hours
+  loadProviderDown();              // 'API in maintenance' flag survives a restart
   // src by SRT X CHEATS. Copy right SRT X CHEATS
   if (gloryConfigured() && process.env.GLORY_DIAG_ON_START !== '0') {
     setTimeout(() => diagnoseGlory().then((l) => l.forEach((x) => console.log('[glory-diag]', x))).catch(() => {}), 3000);
