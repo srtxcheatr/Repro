@@ -101,8 +101,13 @@ export function normalizePriceList(json) {
       if (!duration) continue;
       let proInr = posNum(d.price_pro_inr);
       if (!Number.isFinite(proInr) && Number.isFinite(posNum(d.price_pro_credit)) && Number.isFinite(creditRate)) proInr = posNum(d.price_pro_credit) * creditRate;
+      // stock of this duration, when the supplier lists it (stock / available / in_stock / quantity ...)
+      const rawStock = d.stock ?? d.available ?? d.in_stock ?? d.quantity ?? d.qty;
+      const sold = (v) => v === 0 || v === false || /^(0|false|no|out[\s_-]*of[\s_-]*stock|sold[\s_-]*out|unavailable)$/i.test(String(v ?? '').trim());
+      const stockKnown = rawStock !== undefined && rawStock !== null && rawStock !== '';
+      const outOfStock = stockKnown && sold(rawStock);
       durations.push({
-        duration,
+        duration, outOfStock, stockKnown,
         priceUser: posNum(d.price_user),
         priceReseller: posNum(d.price_reseller),
         priceProInr: proInr,
@@ -178,7 +183,7 @@ export function flatRows(products, cfg) {
 }
 
 // ───────────────────────── applying prices to the store ─────────────────────────
-const SAME_KEYS = ['downloadLink', 'price', 'priceReseller', 'priceProReseller', 'proBaseNrp', 'proTaxNrp', 'providerStatus', 'providerMaintenance', 'providerMissing'];
+const SAME_KEYS = ['providerOutOfStock', 'downloadLink', 'price', 'priceReseller', 'priceProReseller', 'proBaseNrp', 'proTaxNrp', 'providerStatus', 'providerMaintenance', 'providerMissing'];
 
 // The provider's update / join link, only when it is a real http(s) URL.
 export const apiLink = (v) => { const t = String(v ?? '').trim(); return /^https?:\/\/\S{3,480}$/i.test(t) ? t : ''; };
@@ -201,6 +206,8 @@ export function buildPatch(doc, prov, cfg, now = Date.now()) {
     providerStatus: prov.status,
     providerMaintenance: !!prov.maintenance,
     providerMissing: false,
+    providerOutOfStock: !!d.outOfStock,
+    providerStockKnown: !!d.stockKnown,
     providerSyncAt: now,
   };
 }
@@ -213,11 +220,16 @@ async function applyToDocs(docs, products, cfg) {
   let batch = db().batch(); let n = 0;
   const out = { checked: docs.length, updated: 0, priceChanges: 0, missing: 0 };
   const wentDown = new Set();
+  const wentOut = new Set();
   for (const snap of docs) {
     const doc = snap.data();
     const patch = buildPatch(doc, byPid.get(String(doc.pid ?? '').trim()), cfg, now);
     // product just went into maintenance at the provider (it was fine at the last check) -> one phone notification per product
     if (doc.providerSyncAt && doc.providerMaintenance !== true && patch.providerMaintenance === true) wentDown.add(String(doc.row || doc.name || doc.pid));
+    // a duration that just became out of stock (the supplier says 0 stock, or no longer lists it)
+    if (doc.providerSyncAt && patch.providerMaintenance !== true && ((doc.providerOutOfStock !== true && patch.providerOutOfStock === true) || (doc.providerMissing !== true && patch.providerMissing === true))) {
+      wentOut.add(`${doc.row || doc.name || doc.pid}${doc.duration ? ' — ' + doc.duration : ''}`);
+    }
     if (patch.providerMissing) out.missing++;
     if (!changed(doc, patch)) continue;   // nothing new: no write
     if (['price', 'priceReseller', 'priceProReseller'].some((k) => patch[k] !== undefined && doc[k] !== patch[k])) out.priceChanges++;
@@ -226,8 +238,22 @@ async function applyToDocs(docs, products, cfg) {
     if (++n >= 400) { await batch.commit(); batch = db().batch(); n = 0; }
   }
   if (n) await batch.commit();
+  // the provider list says this duration HAS stock again -> switch an automatic out-of-stock mark off right away
+  try {
+    const stockBack = docs.filter((sn) => { const d = sn.data(); const pr = byPid.get(String(d.pid ?? '').trim()); const dur = pr && pr.durations.find((x) => normDuration(x.duration) === normDuration(apiLabel(d))); return dur && dur.stockKnown && !dur.outOfStock && pr.available; });
+    if (stockBack.length) {
+      const marks = await db().getAll(...stockBack.map((sn) => db().collection('productStatus').doc(sn.id)));
+      const b2 = db().batch(); let k = 0;
+      marks.forEach((m) => { const x = m.exists ? m.data() : null; if (x && x.outOfStock && x.outOfStockUntil) { b2.set(m.ref, { outOfStock: false, outOfStockUntil: null, outOfStockMessage: null }, { merge: true }); k++; } });
+      if (k) { await b2.commit(); invalidateMaintenanceCache(); out.stockBack = k; }
+    }
+  } catch (e) { console.error('[providerPricing] stock-back check failed:', e?.message || e); }
   if (out.updated) invalidateCustomProductCache();
   if (cfg.notifyMaintenance !== false) {
+    for (const label of wentOut) {
+      sendNotification({ title: 'Out of stock', message: `${label} is out of stock at this time. We check again every ${cfg.intervalHours} hours, thanks 🙏`, type: 'announcement' })
+        .catch((e) => console.error('[providerPricing] stock notice failed:', e?.message || e));
+    }
     for (const name of wentDown) {
       sendNotification({ title: 'API in maintenance', message: `${name} is in maintenance at this time, thanks 🙏`, type: 'announcement' })
         .catch((e) => console.error('[providerPricing] maintenance notice failed:', e?.message || e));
@@ -363,7 +389,11 @@ export async function markProviderDown(reason = 'provider error') {
   setProviderDown(until, DOWN_TEXT);
   await db().collection(DOWN_DOC[0]).doc(DOWN_DOC[1]).set({ until, reason: String(reason).slice(0, 200), at: Date.now() }).catch(() => {});
   if (!wasDown && cfg.notifyMaintenance !== false) {
-    sendNotification({ title: 'API in maintenance', message: DOWN_TEXT, type: 'announcement' }).catch(() => {});
+    const last = Number((await db().collection(DOWN_DOC[0]).doc(DOWN_DOC[1]).get().catch(() => null))?.data()?.notifiedAt || 0);
+    if (Date.now() - last > 12 * 3600_000) {          // the 4 hour re-check may fail again: do not repeat the notice
+      await db().collection(DOWN_DOC[0]).doc(DOWN_DOC[1]).set({ notifiedAt: Date.now() }, { merge: true }).catch(() => {});
+      sendNotification({ title: 'API in maintenance', message: DOWN_TEXT, type: 'announcement' }).catch(() => {});
+    }
   }
 }
 export async function clearProviderDown() {
@@ -374,10 +404,12 @@ export async function clearProviderDown() {
 }
 // other server instances / restarts: read the flag back from Firestore
 export async function loadProviderDown() {
+  // The whole-store maintenance mode is gone (only the product that failed is marked): clear an old flag that may still be stored.
   try {
+    setProviderDown(0, '');
     const d = (await db().collection(DOWN_DOC[0]).doc(DOWN_DOC[1]).get()).data();
-    setProviderDown(d && Number(d.until) > Date.now() ? Number(d.until) : 0, DOWN_TEXT);
-  } catch (_) { /* keep the local value */ }
+    if (d && Number(d.until) > Date.now()) await db().collection(DOWN_DOC[0]).doc(DOWN_DOC[1]).set({ until: 0, clearedAt: Date.now() }, { merge: true });
+  } catch (_) { /* keep going */ }
 }
 
 // Automatic out-of-stock marks (productStatus.outOfStockUntil) that are due: switch the duration back on. Manual ones have no outOfStockUntil.
