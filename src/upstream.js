@@ -1,5 +1,4 @@
-import { syncFromProvider, markOutOfStock } from './autoPrice.js';
-import { markProviderDown } from './providerPricing.js';
+import { syncFromProvider, markOutOfStock, markProductUnavailable } from './autoPrice.js';
 import { providerDownNow } from './srt_storage_product.js';
 // src by SRT X CHEATS. Copy right SRT X CHEATS
 export async function fetchRealKey(sku, product, androidId = null) {
@@ -100,9 +99,10 @@ export async function fetchRealKey(sku, product, androidId = null) {
     throw new Error('This duration is currently out of stock.');
   }
   if (failed && /insufficient\s+credits?|not enough credits?|low (credit|balance)|insufficient (balance|funds)/i.test(providerMsg)) {
-    console.error('[Reseller] PROVIDER HAS NO CREDITS:', providerMsg.slice(0, 120));
-    await markProviderDown(providerMsg);   // every API product -> "API in maintenance", re-checked after the interval
-    throw new Error('API in maintenance at this time, thanks 🙏');
+    // supplier side has no credits for this order: ONLY this product shows out of stock (the rest of the store keeps working)
+    console.error('[Reseller] PROVIDER HAS NO CREDITS for', sku, ':', providerMsg.slice(0, 120));
+    await markProductUnavailable(sku, product);
+    throw new Error('This product is not available at this time. Please try again later.');
   }
 
   if (!response.ok) {
