@@ -30,7 +30,7 @@ import { getNrpPerUsd, setNrpPerUsd } from '../src/currency.js';
 import { ROLES, depositUpdate, roleChangeUpdate, proPublicState } from '../src/proTier.js';
 import { announceProActivated } from '../src/proReseller.js';
 import { uploadImage } from '../src/imgbb.js';
-import { fetchPriceList, flatRows, getConfig as getPriceCfg, saveConfig as savePriceCfg, syncNow as syncPricesNow, readSyncState as readPriceSync, buildStoreDocs, tagsFromDevice } from '../src/providerPricing.js';
+import { fetchPriceList, flatRows, getConfig as getPriceCfg, saveConfig as savePriceCfg, syncNow as syncPricesNow, readSyncState as readPriceSync, buildStoreDocs, tagsFromDevice, clearAutoStock, clearProviderDown, loadProviderDown } from '../src/providerPricing.js';
 import { createManagedAccount, resetPassword, setLoginDisabled } from '../src/managedAccounts.js';
 import { MAX_KEYS_PER_ADD, cleanKeys, addKeys, listKeys, removeKey, deleteAllKeys } from '../src/stockKeys.js';
 
@@ -1604,6 +1604,13 @@ router.post('/provider/add', asyncHandler(async (req, res) => {
 router.post('/provider/sync', asyncHandler(async (req, res) => {
   const r = await syncPricesNow('manual');
   res.status(r.ok ? 200 : 502).json({ success: r.ok, ...r });
+}));
+// "Re-check now": switch every automatic out-of-stock mark and the API-maintenance flag off; the next purchase finds out again.
+router.post('/provider/recheck', asyncHandler(async (req, res) => {
+  await loadProviderDown();
+  const wasDown = await clearProviderDown();
+  const cleared = await clearAutoStock({ force: true });
+  res.json({ success: true, apiMaintenanceCleared: wasDown, outOfStockCleared: cleared });
 }));
 router.get('/provider/config', asyncHandler(async (req, res) => {
   res.json({ success: true, config: await getPriceCfg({ fresh: true }), state: await readPriceSync().catch(() => ({})) });
