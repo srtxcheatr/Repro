@@ -1,5 +1,6 @@
 import { db } from './firebase.js';
 import { invalidateCustomProductCache, invalidateMaintenanceCache } from './srt_storage_product.js';
+import { getConfig, clearProviderDown } from './providerPricing.js';
 
 const RATE = Number(process.env.INR_TO_NPR || 1.6);
 const r2 = (n) => Math.round((n + Number.EPSILON) * 100) / 100;
@@ -14,11 +15,32 @@ export function tierPrices(inr) {
 export async function syncFromProvider(sku, data) {
   try {
     const qty = Number(data.quantity) || 1;
-    const inr = Number(data.unit_price ?? data.price ?? Number(data.total_price) / qty);
+    let inr = Number(data.unit_price ?? data.price ?? Number(data.total_price) / qty);
+    let fromBalance = false;   // cost learned from the balance drop: only the COST is saved, never the store prices
     const ref0 = db().collection('customProducts').doc(sku);
     const own = await ref0.get();
+    // The buy reply may carry no price. Then our cost is how much the provider balance went down with this order.
+    if (!(inr > 0)) {
+      const newBal = Number(data.new_balance ?? data.balance);
+      const prevBal = Number((await db().collection('meta').doc('provider').get()).data()?.balance);
+      if (Number.isFinite(newBal) && Number.isFinite(prevBal) && prevBal > newBal) {
+        const per = r2((prevBal - newBal) / qty);
+        const listed = Number(own.exists ? own.data().providerUserInr : 0);        // sanity: never more than the provider's own user price
+        if (per > 0 && (!(listed > 0) || per <= listed * 1.05)) { inr = per; fromBalance = true; }
+      }
+    }
     // provider-synced products get their prices from the price list (src/providerPricing.js), never from the buy reply
-    if (inr > 0 && !(own.exists && own.data().providerSync === true)) {
+    // what WE pay the provider for this duration (INR x rate): needed for the profit of every sale, also for provider-synced products
+    if (inr > 0 && own.exists && own.data().providerSync !== true && fromBalance) {
+      await ref0.set({ costNpr: r2(inr * RATE), costInr: inr }, { merge: true });
+      invalidateCustomProductCache();
+    }
+    if (inr > 0 && own.exists && own.data().providerSync === true) {
+      const rate = (await getConfig().catch(() => null))?.rate || RATE;
+      await ref0.set({ costNpr: r2(inr * rate), costInr: inr }, { merge: true });
+      invalidateCustomProductCache();
+    }
+    if (inr > 0 && !fromBalance && !(own.exists && own.data().providerSync === true)) {
       const prices = tierPrices(inr);
       const ref = ref0;
       if (own.exists) await ref.set(prices, { merge: true });
@@ -30,6 +52,7 @@ export async function syncFromProvider(sku, data) {
       await db().collection('meta').doc('provider').set({ balance: Number(data.new_balance), at: Date.now() });
     }
   } catch (e) { console.error('[autoPrice] sync failed', sku, e.message); }
+  clearProviderDown().catch(() => {});   // a key was just bought: the provider works again
 }
 
 export async function markOutOfStock(sku) {
@@ -37,24 +60,72 @@ export async function markOutOfStock(sku) {
     const ref = db().collection('productStatus').doc(sku);
     const d = (await ref.get()).data();
     if (d?.outOfStock && !d.outOfStockUntil) return; // keep a manual out-of-stock
-    await ref.set({ outOfStock: true, outOfStockUntil: Date.now() + 3600000,
+    const hours = (await getConfig().catch(() => null))?.intervalHours || 4;   // re-checked after the same 4 hours as the price sync
+    await ref.set({ outOfStock: true, outOfStockUntil: Date.now() + hours * 3600000,
       outOfStockMessage: 'Out of stock — check back soon.' }, { merge: true });
     invalidateMaintenanceCache();
   } catch (e) { console.error('[autoPrice] out-of-stock mark failed', sku, e.message); }
 }
 
-export async function logSale({ sku, product, role, quantity = 1, total, costNpr, keys }) {
+export async function logSale({ sku, product, role, quantity = 1, total, costNpr, keys, uid = '', email = '', buyer = '', via = 'web' }) {
   try {
     const cost = costNpr > 0 ? r2(costNpr * quantity) : null;
+    // who bought it (shown in the admin "Last 24h sales" list)
+    if (uid && (!buyer || !email)) {
+      const u = (await db().collection('users').doc(uid).get().catch(() => null))?.data();
+      if (u) { buyer = buyer || u.profileName || ''; email = email || u.email || ''; }
+    }
     await db().collection('sales').add({ at: Date.now(), sku, name: product.name || sku, duration: product.duration || '',
-      role, quantity, total: r2(total), cost, profit: cost === null ? null : r2(total - cost), keys });
+      role, quantity, total: r2(total), cost, profit: cost === null ? null : r2(total - cost), keys, uid, buyer, email, via });
   } catch (e) { console.error('[autoPrice] sale log failed', e.message); }
 }
 
-export async function salesLast24h() {
-  const snap = await db().collection('sales').where('at', '>=', Date.now() - 86400000).orderBy('at', 'desc').get();
-  const sales = snap.docs.map((d) => d.data());
+const totals = (sales) => {
   const sum = (k) => r2(sales.reduce((a, s) => a + (Number(s[k]) || 0), 0));
+  return { count: sum('quantity'), revenue: sum('total'), profit: sum('profit') };
+};
+let allTimeMemo = null;   // { at, t }
+async function allTimeTotals() {
+  if (allTimeMemo && Date.now() - allTimeMemo.at < 5 * 60_000) return allTimeMemo.t;
+  const snap = await db().collection('sales').select('quantity', 'total', 'profit').get();
+  const t = totals(snap.docs.map((d) => d.data()));
+  allTimeMemo = { at: Date.now(), t };
+  return t;
+}
+
+// Old sales were saved without cost / buyer: fill them from the product (cost) and the user account (name, gmail) when the list is opened.
+async function enrichSales(sales) {
+  try {
+    const getAll = async (col, ids) => {
+      const out = new Map();
+      for (let i = 0; i < ids.length; i += 250) {
+        const docs = await db().getAll(...ids.slice(i, i + 250).map((id) => db().collection(col).doc(id)));
+        docs.forEach((d) => d.exists && out.set(d.id, d.data()));
+      }
+      return out;
+    };
+    const skus = [...new Set(sales.filter((s) => s.cost == null && s.sku).map((s) => s.sku))];
+    const uids = [...new Set(sales.filter((s) => s.uid && (!s.buyer || !s.email)).map((s) => s.uid))];
+    const [prods, users] = await Promise.all([skus.length ? getAll('customProducts', skus) : new Map(), uids.length ? getAll('users', uids) : new Map()]);
+    for (const s of sales) {
+      if (s.cost == null) {
+        const c = Number(prods.get(s.sku)?.costNpr);
+        if (c > 0) { s.cost = r2(c * (Number(s.quantity) || 1)); s.profit = r2(Number(s.total) - s.cost); s.profitEstimated = true; }
+      }
+      const u = users.get(s.uid);
+      if (u) { s.buyer = s.buyer || u.profileName || ''; s.email = s.email || u.email || ''; }
+    }
+  } catch (e) { console.error('[autoPrice] enrichSales failed', e?.message || e); }
+}
+
+export async function salesLast24h() {
+  const now = Date.now();
+  const [snap, prevSnap] = await Promise.all([
+    db().collection('sales').where('at', '>=', now - 86400000).orderBy('at', 'desc').get(),
+    db().collection('sales').where('at', '>=', now - 2 * 86400000).where('at', '<', now - 86400000).get(),
+  ]);
+  const sales = snap.docs.map((d) => d.data());
+  await enrichSales(sales);
   const provider = (await db().collection('meta').doc('provider').get()).data() || null;
-  return { count: sum('quantity'), revenue: sum('total'), profit: sum('profit'), provider, sales };
+  return { ...totals(sales), provider, sales, previous: totals(prevSnap.docs.map((d) => d.data())), allTime: await allTimeTotals().catch(() => null) };
 }

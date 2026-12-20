@@ -1,4 +1,6 @@
 import { syncFromProvider, markOutOfStock } from './autoPrice.js';
+import { markProviderDown } from './providerPricing.js';
+import { providerDownNow } from './srt_storage_product.js';
 // src by SRT X CHEATS. Copy right SRT X CHEATS
 export async function fetchRealKey(sku, product, androidId = null) {
   const API_KEY = process.env.RESELLER_API_KEY;
@@ -8,6 +10,9 @@ export async function fetchRealKey(sku, product, androidId = null) {
 
   if (!API_KEY) throw new Error('RESELLER_API_KEY missing');
   if (!MASTER_KEY) throw new Error('RESELLER_MASTER_KEY missing');
+
+  // supplier had no credits: do not hammer it, every API product shows maintenance until the next re-check
+  if (providerDownNow()) throw new Error('API in maintenance at this time, thanks 🙏');
 
   const duration = product.duration;
 // src by SRT X CHEATS. Copy right SRT X CHEATS
@@ -86,10 +91,18 @@ export async function fetchRealKey(sku, product, androidId = null) {
       : 'Supplier returned an unreadable response. Please try again later.');
   }
 
-  const noStock = /out[\s_-]*of[\s_-]*stock|no stock|stock[\s_-]*(empty|unavailable|not available)/i;
-  if ((!response.ok || data.success === false || data.status !== 'success') && noStock.test(String(data.message || data.error || ''))) {
-    await markOutOfStock(sku);
+  // the supplier writes its reason in `msg` (older replies: `message` / `error`)
+  const providerMsg = String(data.msg || data.message || data.error || '');
+  const failed = !response.ok || data.success === false || data.status !== 'success';
+  const noStock = /out[\s_-]*of[\s_-]*stock|no stock|available:\s*0|stock[\s_-]*(empty|unavailable|not available)/i;
+  if (failed && noStock.test(providerMsg)) {
+    await markOutOfStock(sku);          // this duration only; switched on again by the 4 hour re-check
     throw new Error('This duration is currently out of stock.');
+  }
+  if (failed && /insufficient\s+credits?|not enough credits?|low (credit|balance)|insufficient (balance|funds)/i.test(providerMsg)) {
+    console.error('[Reseller] PROVIDER HAS NO CREDITS:', providerMsg.slice(0, 120));
+    await markProviderDown(providerMsg);   // every API product -> "API in maintenance", re-checked after the interval
+    throw new Error('API in maintenance at this time, thanks 🙏');
   }
 
   if (!response.ok) {
@@ -100,7 +113,7 @@ export async function fetchRealKey(sku, product, androidId = null) {
 
   if (data.success === false || data.status === 'error') {
     // src by SRT X CHEATS. Copy right SRT X CHEATS
-    throw new Error(data.message || 'API reported failure');
+    throw new Error(String(data.message || data.msg || 'API reported failure').replace(/<[^>]*>/g, ' ').slice(0, 150));
   }
 
   const key = data.key || data.data?.key || data.result?.key || null;

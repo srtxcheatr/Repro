@@ -239,7 +239,16 @@ export async function deleteShopSrcProduct(id) {
 }
 
 // Manual-stock durations: the shown count is the number of keys left; 0 keys = sold out automatically.
+// PROVIDER DOWN (e.g. "Insufficient credits" on the supplier side): every API product shows "API in maintenance" until `until`
+let providerDown = { until: 0, message: '' };
+export function setProviderDown(until, message = '') { providerDown = { until: Number(until) || 0, message }; invalidateCustomProductCache(); }
+export const providerDownNow = () => (Date.now() < providerDown.until ? providerDown : null);
+
 function withStock(p) {
+  const down = p && p.pid && !p.stockMode ? providerDownNow() : null;
+  if (down) p = { ...p, maintenance: true, maintenanceMessage: down.message || 'API in maintenance at this time, thanks 🙏' };
+  // a duration the provider no longer lists: shown as out of stock
+  if (p && p.providerSync === true && p.providerMissing === true && !p.outOfStock) p = { ...p, outOfStock: true, outOfStockMessage: 'Out of stock — check back soon.' };
   if (p && p.providerSync === true && (p.providerMaintenance === true || (p.providerStatus && p.providerStatus !== 'active'))) {
     p = { ...p, maintenance: true, maintenanceMessage: p.maintenanceMessage || 'This product is temporarily under maintenance.' };
   }

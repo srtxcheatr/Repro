@@ -9,8 +9,9 @@
 // Refresh: every `intervalHours` (default 4) by the in-process timer, on demand (SYNC NOW) and again for the one product
 // a customer is buying, BEFORE the balance check (see refreshForPurchase).
 import { db } from './firebase.js';
-import { invalidateCustomProductCache } from './srt_storage_product.js';
+import { invalidateCustomProductCache, invalidateMaintenanceCache, setProviderDown, providerDownNow } from './srt_storage_product.js';
 import { normDuration, apiLabel } from './apiMatch.js';
+import { sendNotification } from './notify.js';
 
 export const round2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
 
@@ -24,6 +25,7 @@ export const DEFAULT_CFG = {
   resellerPct: 5,     // extra % on the reseller price
   proPct: 10,         // pro reseller tax %
   intervalHours: 4,   // background price check
+  notifyMaintenance: true,
 };
 
 // ───────────────────────── config ─────────────────────────
@@ -38,6 +40,7 @@ export function sanitizeConfig(c = {}) {
     resellerPct: num(c.resellerPct, DEFAULT_CFG.resellerPct, 0, 1000),
     proPct: num(c.proPct, DEFAULT_CFG.proPct, 0, 1000),
     intervalHours: num(c.intervalHours, DEFAULT_CFG.intervalHours, 0.25, 168),
+    notifyMaintenance: c.notifyMaintenance !== false,   // phone notification when a product goes into maintenance
   };
 }
 export async function getConfig({ fresh = false } = {}) {
@@ -209,9 +212,12 @@ async function applyToDocs(docs, products, cfg) {
   const now = Date.now();
   let batch = db().batch(); let n = 0;
   const out = { checked: docs.length, updated: 0, priceChanges: 0, missing: 0 };
+  const wentDown = new Set();
   for (const snap of docs) {
     const doc = snap.data();
     const patch = buildPatch(doc, byPid.get(String(doc.pid ?? '').trim()), cfg, now);
+    // product just went into maintenance at the provider (it was fine at the last check) -> one phone notification per product
+    if (doc.providerSyncAt && doc.providerMaintenance !== true && patch.providerMaintenance === true) wentDown.add(String(doc.row || doc.name || doc.pid));
     if (patch.providerMissing) out.missing++;
     if (!changed(doc, patch)) continue;   // nothing new: no write
     if (['price', 'priceReseller', 'priceProReseller'].some((k) => patch[k] !== undefined && doc[k] !== patch[k])) out.priceChanges++;
@@ -221,6 +227,12 @@ async function applyToDocs(docs, products, cfg) {
   }
   if (n) await batch.commit();
   if (out.updated) invalidateCustomProductCache();
+  if (cfg.notifyMaintenance !== false) {
+    for (const name of wentDown) {
+      sendNotification({ title: 'API in maintenance', message: `${name} is in maintenance at this time, thanks 🙏`, type: 'announcement' })
+        .catch((e) => console.error('[providerPricing] maintenance notice failed:', e?.message || e));
+    }
+  }
   return out;
 }
 
@@ -236,6 +248,8 @@ async function doSync(reason) {
   const result = { at: started, reason, ok: false, checked: 0, updated: 0, priceChanges: 0, missing: 0, error: null };
   try {
     const cfg = await getConfig({ fresh: true });
+    await loadProviderDown();                                   // shared flag (other instances / restart)
+    result.stockCleared = await clearAutoStock().catch(() => 0);   // out-of-stock marks older than the check interval -> available again
     if (!cfg.enabled) { result.error = 'price sync is switched off'; return result; }
     const snap = await db().collection('customProducts').where('providerSync', '==', true).get();
     if (!snap.size) { result.ok = true; return result; }
@@ -334,4 +348,50 @@ export function buildStoreDocs({ prov, durations, row, image, downloadLink, tags
       },
     };
   });
+}
+
+// ───────────────────────── provider down / out of stock (automatic, re-checked every `intervalHours`) ─────────────────────────
+const DOWN_DOC = ['meta', 'providerDown'];
+const DOWN_TEXT = 'API in maintenance at this time, thanks 🙏';
+
+// The supplier refused a buy because of ITS side (no credits ...): all API products show maintenance for `intervalHours`,
+// then the next purchase tries again (and sets it again if it still fails). One phone notification when it starts.
+export async function markProviderDown(reason = 'provider error') {
+  const cfg = await getConfig().catch(() => DEFAULT_CFG);
+  const wasDown = !!providerDownNow();
+  const until = Date.now() + cfg.intervalHours * 3600_000;
+  setProviderDown(until, DOWN_TEXT);
+  await db().collection(DOWN_DOC[0]).doc(DOWN_DOC[1]).set({ until, reason: String(reason).slice(0, 200), at: Date.now() }).catch(() => {});
+  if (!wasDown && cfg.notifyMaintenance !== false) {
+    sendNotification({ title: 'API in maintenance', message: DOWN_TEXT, type: 'announcement' }).catch(() => {});
+  }
+}
+export async function clearProviderDown() {
+  if (!providerDownNow()) return false;
+  setProviderDown(0, '');
+  await db().collection(DOWN_DOC[0]).doc(DOWN_DOC[1]).set({ until: 0, clearedAt: Date.now() }, { merge: true }).catch(() => {});
+  return true;
+}
+// other server instances / restarts: read the flag back from Firestore
+export async function loadProviderDown() {
+  try {
+    const d = (await db().collection(DOWN_DOC[0]).doc(DOWN_DOC[1]).get()).data();
+    setProviderDown(d && Number(d.until) > Date.now() ? Number(d.until) : 0, DOWN_TEXT);
+  } catch (_) { /* keep the local value */ }
+}
+
+// Automatic out-of-stock marks (productStatus.outOfStockUntil) that are due: switch the duration back on. Manual ones have no outOfStockUntil.
+// force = also clear the ones that are not due yet (admin "re-check now").
+export async function clearAutoStock({ force = false } = {}) {
+  const snap = await db().collection('productStatus').where('outOfStockUntil', force ? '>' : '<=', force ? 0 : Date.now()).get();
+  let n = 0; let batch = db().batch();
+  for (const d of snap.docs) {
+    const x = d.data();
+    if (!x.outOfStock || !x.outOfStockUntil) continue;
+    batch.set(d.ref, { outOfStock: false, outOfStockUntil: null, outOfStockMessage: null }, { merge: true });
+    if (++n % 400 === 0) { await batch.commit(); batch = db().batch(); }
+  }
+  if (n) await batch.commit();
+  if (n) invalidateMaintenanceCache();
+  return n;
 }
