@@ -334,7 +334,7 @@ export async function createQrTopup({ uid, email = '', amount, diamonds, txCode,
     const messages = await sendRequestToBot(reqId, {
       name: profile.profileName || '', uid, email: profile.email || email, phone: profile.profilePhone || '',
       balance: Number(profile.balance || 0), amount, diamonds: quote.diamonds, txCode, date, ip,
-      footer: source === 'telegram' ? '<b>VIA</b> - Telegram deposit bot' : '',
+      footer: source === 'telegram' ? (extraIndex.tgVia === 'store' ? '<b>VIA</b> - Telegram store bot' : '<b>VIA</b> - Telegram deposit bot') : '',
     });
     if (messages.length) await idxRef.set({ messages }, { merge: true });
   } catch (e) { console.warn('[topup-qr] announce failed:', e?.name || 'error'); }
