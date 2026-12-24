@@ -23,6 +23,8 @@ import proIdRoutes from './routes/pro-id.js';
 import subResellerRoutes from './routes/sub-reseller.js';
 import referralRoutes from './routes/referral.js';
 import keyResetRoutes from './routes/key-reset.js';
+import storeBotUserRoutes, { webhookRouter as storeBotWebhook } from './routes/store-bot.js';
+import { registerStoreWebhook } from './src/storeBot.js';
 import { registerPublicWebhook } from './src/publicBot.js';
 import { registerDepositWebhook } from './src/depositBot.js';
 import { startHealthMonitor } from './src/healthMonitor.js';
@@ -177,6 +179,8 @@ app.use('/api/pro-id', proIdRoutes);
 app.use('/api/sub-reseller', subResellerRoutes);
 app.use('/api/referral', referralRoutes);
 app.use('/api/key-reset', keyResetRoutes);
+app.use('/api/store-bot', storeBotUserRoutes);
+app.use('/api/telegram', storeBotWebhook);
 app.use('/api/admin', adminRoutes);
 // src by SRT X CHEATS. Copy right SRT X CHEATS
 app.use('/api/employee', employeeRoutes);
@@ -213,6 +217,7 @@ app.listen(PORT, () => {
   registerTopupWebhook().catch(() => {});
   registerPublicWebhook().catch(() => {});
   registerDepositWebhook().catch(() => {});
+  registerStoreWebhook().catch(() => {});      // Telegram store bot (token saved in the admin panel)
   startHealthMonitor();
   startProviderPriceScheduler();   // provider price list check every 4 hours
   loadProviderDown();              // 'API in maintenance' flag survives a restart
