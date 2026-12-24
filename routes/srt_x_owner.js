@@ -30,6 +30,7 @@ import { getNrpPerUsd, setNrpPerUsd } from '../src/currency.js';
 import { ROLES, depositUpdate, roleChangeUpdate, proPublicState } from '../src/proTier.js';
 import { announceProActivated } from '../src/proReseller.js';
 import { uploadImage } from '../src/imgbb.js';
+import { botStatus, saveBotToken, setBotEnabled, removeBot } from '../src/storeBot.js';
 import { fetchPriceList, flatRows, getConfig as getPriceCfg, saveConfig as savePriceCfg, syncNow as syncPricesNow, readSyncState as readPriceSync, buildStoreDocs, tagsFromDevice, clearAutoStock, clearProviderDown, loadProviderDown } from '../src/providerPricing.js';
 import { createManagedAccount, resetPassword, setLoginDisabled } from '../src/managedAccounts.js';
 import { MAX_KEYS_PER_ADD, cleanKeys, addKeys, listKeys, removeKey, deleteAllKeys } from '../src/stockKeys.js';
@@ -1622,5 +1623,20 @@ router.post('/provider/config', asyncHandler(async (req, res) => {
   if (b.enabled !== undefined) pick.enabled = !!b.enabled;
   res.json({ success: true, config: await savePriceCfg(pick) });
 }));
+
+// ───────────────────────── TELEGRAM STORE BOT (token is saved here, never sent back) ─────────────────────────
+router.get('/store-bot', asyncHandler(async (req, res) => { res.json({ success: true, ...(await botStatus()) }); }));
+router.post('/store-bot', asyncHandler(async (req, res) => {
+  const r = await saveBotToken(req.body?.token);
+  if (!r.ok) return res.status(400).json({ success: false, error: r.error });
+  res.json({ success: true, username: r.username, webhook: r.webhook });
+}));
+router.post('/store-bot/enabled', asyncHandler(async (req, res) => { await setBotEnabled(!!req.body?.enabled); res.json({ success: true, ...(await botStatus()) }); }));
+router.post('/store-bot/webhook', asyncHandler(async (req, res) => {
+  const { registerStoreWebhook } = await import('../src/storeBot.js');
+  const w = await registerStoreWebhook();
+  res.status(w.ok ? 200 : 400).json({ success: !!w.ok, error: w.error || '' });
+}));
+router.delete('/store-bot', asyncHandler(async (req, res) => { await removeBot(); res.json({ success: true }); }));
 
 export default router;

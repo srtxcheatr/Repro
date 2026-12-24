@@ -12,6 +12,7 @@ import { strikeStep } from '../src/topupQr.js';
 import { handleMessage, handleBotCallback, BOT_CALLBACK_RE } from '../src/telegramBot.js';
 // src by SRT X CHEATS. Copy right SRT X CHEATS
 import { notifyDepositUser } from '../src/depositBot.js';
+import { notifyStoreUser } from '../src/storeBot.js';
 
 const router = express.Router();
 const whoIs = (cb) => (cb.from?.username ? `@${cb.from.username}` : String(cb.from?.first_name || cb.from?.id || 'admin'));
@@ -54,7 +55,7 @@ async function onQrCallback(cb, m) {
   // deposits started from the Telegram deposit bot: tell the user the result in that chat
   const tgChat = r.base?.tgChatId;
   if (tgChat) {
-    await notifyDepositUser(tgChat, decision === 'load'
+    await (r.base?.tgVia === 'store' ? notifyStoreUser : notifyDepositUser)(tgChat, decision === 'load'
       ? `✅ <b>Balance loaded</b>\n💎 ${r.amount} was added.\nNew balance: <b>💎 ${r.after}</b>`
       : '❌ <b>Deposit cancelled</b>\nWe could not verify your payment. Please contact support if you already paid.');
   }

@@ -36,7 +36,7 @@ function setJob(jobId, patch) {
 }
 
 // src by SRT X CHEATS. Copy right SRT X CHEATS
-router.post('/checkout/start', asyncHandler(async (req, res) => {
+const startHandler = async (req, res) => {
   const sku = String(req.body?.sku || '');
   const buyerName = String(req.body?.name || '').trim();
   const buyerWa = String(req.body?.waNum || '').trim();
@@ -177,7 +177,18 @@ router.post('/checkout/start', asyncHandler(async (req, res) => {
   res.json({ success: true, jobId });
 
   runCheckoutJob(jobId, req.uid, req.email, sku, buyerName, buyerWa, androidId);
-}));
+};
+router.post('/checkout/start', asyncHandler(startHandler));
+
+// Used by the Telegram store bot: the SAME checks, balance rules and purchase job as the website, without an HTTP request.
+// Returns { status, body } exactly like the route would answer.
+export function startCheckoutDirect(uid, email, body) {
+  return new Promise((resolve, reject) => {
+    const res = { statusCode: 200, status(c) { this.statusCode = c; return this; }, json(b) { resolve({ status: this.statusCode, body: b }); return this; } };
+    startHandler({ uid, email, body: body || {} }, res).catch(reject);
+  });
+}
+export const getCheckoutJob = (jobId) => jobs.get(jobId);
 // src by SRT X CHEATS. Copy right SRT X CHEATS
 
 router.get('/checkout/status/:jobId', asyncHandler(async (req, res) => {
