@@ -30,8 +30,7 @@ import { getNrpPerUsd, setNrpPerUsd } from '../src/currency.js';
 import { ROLES, depositUpdate, roleChangeUpdate, proPublicState } from '../src/proTier.js';
 import { announceProActivated } from '../src/proReseller.js';
 import { uploadImage } from '../src/imgbb.js';
-import { botStatus, saveBotToken, setBotEnabled, removeBot } from '../src/storeBot.js';
-import { fetchPriceList, flatRows, getConfig as getPriceCfg, saveConfig as savePriceCfg, syncNow as syncPricesNow, readSyncState as readPriceSync, buildStoreDocs, tagsFromDevice, clearAutoStock, clearProviderDown, loadProviderDown } from '../src/providerPricing.js';
+import { getListOrCache, fetchPriceList, flatRows, getConfig as getPriceCfg, saveConfig as savePriceCfg, syncNow as syncPricesNow, readSyncState as readPriceSync, buildStoreDocs, tagsFromDevice, clearAutoStock, clearProviderDown, loadProviderDown } from '../src/providerPricing.js';
 import { createManagedAccount, resetPassword, setLoginDisabled } from '../src/managedAccounts.js';
 import { MAX_KEYS_PER_ADD, cleanKeys, addKeys, listKeys, removeKey, deleteAllKeys } from '../src/stockKeys.js';
 
@@ -1548,7 +1547,7 @@ router.post('/products/restore-deleted', asyncHandler(async (req, res) => {
 // store price (NRP) that is calculated from them automatically. The admin only picks a product, an image and a download link.
 router.get('/provider/products', asyncHandler(async (req, res) => {
   let list;
-  try { list = await fetchPriceList(); }
+  try { list = await getListOrCache(); }          // supplier down -> the last saved list (list.stale)
   catch (e) { return res.status(502).json({ success: false, error: String(e.message || e).slice(0, 200) }); }
   const cfg = await getPriceCfg({ fresh: true });
   const inStore = await db().collection('customProducts').where('providerSync', '==', true).get();
@@ -1560,7 +1559,7 @@ router.get('/provider/products', asyncHandler(async (req, res) => {
     suggestedTags: tagsFromDevice(p.deviceType, p.name),
     durations: flatRows([p], cfg).map((r) => ({ duration: r.duration, price_user: r.price_user, price_reseller: r.price_reseller, price_pro_inr: r.price_pro_inr, price: r.price })),
   }));
-  res.json({ success: true, config: cfg, creditRate: list.creditRate, fetchedAt: list.at, products });
+  res.json({ success: true, config: cfg, creditRate: list.creditRate, fetchedAt: list.at, stale: !!list.stale, products });
 }));
 
 router.post('/provider/add', asyncHandler(async (req, res) => {
@@ -1574,7 +1573,7 @@ router.post('/provider/add', asyncHandler(async (req, res) => {
   catch (e) { if (e instanceof RuleError) return res.status(e.status).json({ success: false, error: e.message }); throw e; }
 
   let list;
-  try { list = await fetchPriceList({ maxAgeMs: 30_000 }); }
+  try { list = await getListOrCache({ maxAgeMs: 30_000 }); }
   catch (e) { return res.status(502).json({ success: false, error: String(e.message || e).slice(0, 200) }); }
   const prov = list.products.find((p) => p.productId === pid);
   if (!prov) return res.status(404).json({ success: false, error: `Product ${pid} is not on the provider list` });
@@ -1623,20 +1622,5 @@ router.post('/provider/config', asyncHandler(async (req, res) => {
   if (b.enabled !== undefined) pick.enabled = !!b.enabled;
   res.json({ success: true, config: await savePriceCfg(pick) });
 }));
-
-// ───────────────────────── TELEGRAM STORE BOT (token is saved here, never sent back) ─────────────────────────
-router.get('/store-bot', asyncHandler(async (req, res) => { res.json({ success: true, ...(await botStatus()) }); }));
-router.post('/store-bot', asyncHandler(async (req, res) => {
-  const r = await saveBotToken(req.body?.token);
-  if (!r.ok) return res.status(400).json({ success: false, error: r.error });
-  res.json({ success: true, username: r.username, webhook: r.webhook });
-}));
-router.post('/store-bot/enabled', asyncHandler(async (req, res) => { await setBotEnabled(!!req.body?.enabled); res.json({ success: true, ...(await botStatus()) }); }));
-router.post('/store-bot/webhook', asyncHandler(async (req, res) => {
-  const { registerStoreWebhook } = await import('../src/storeBot.js');
-  const w = await registerStoreWebhook();
-  res.status(w.ok ? 200 : 400).json({ success: !!w.ok, error: w.error || '' });
-}));
-router.delete('/store-bot', asyncHandler(async (req, res) => { await removeBot(); res.json({ success: true }); }));
 
 export default router;
