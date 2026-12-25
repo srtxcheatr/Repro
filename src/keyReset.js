@@ -3,8 +3,8 @@
 // Same api_key / x-master-key as the Keys API; the endpoint is different (RESET_ENDPOINT, default adminpanels.to).
 import crypto from 'node:crypto';
 import { db } from './firebase.js';
+import { providerFetch } from './providerUrl.js';
 
-const ENDPOINT = () => process.env.RESET_ENDPOINT || 'https://adminpanels.to/api/reseller_v1.php';
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
 
 // Hack list as the supplier shows it (used only when the live list cannot be read)
@@ -18,12 +18,11 @@ export async function callReset(params, timeoutMs = 40000) {
   const API_KEY = process.env.RESELLER_API_KEY;
   const MASTER_KEY = process.env.RESELLER_MASTER_KEY;
   if (!API_KEY || !MASTER_KEY) throw new Error('Key reset is not configured');
-  const res = await fetch(ENDPOINT(), {
+  const res = await providerFetch({
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'x-master-key': MASTER_KEY, 'User-Agent': UA },
     body: new URLSearchParams({ api_key: API_KEY, ...params }).toString(),
-    signal: AbortSignal.timeout(timeoutMs), redirect: 'follow',
-  });
+  }, { readOnly: params.action !== 'reset_key', timeoutMs });
   const text = await res.text();
   let json = null;
   try { json = JSON.parse(text); } catch (_) { /* not JSON */ }
@@ -47,13 +46,16 @@ export function extractProviders(json) {
   return [...out.values()].sort((a, b) => a.id - b.id);
 }
 
-let provMemo = null;
+let provMemo = null;       // last good list
+let provFailAt = 0;       // last failed read
 export async function getProviders() {
-  if (provMemo && Date.now() - provMemo.at < 10 * 60_000) return provMemo.list;
+  if (provMemo && Date.now() - provMemo.at < 12 * 3600_000) return provMemo.list;            // the hack list rarely changes: read it twice a day at most
+  if (provFailAt && Date.now() - provFailAt < 30 * 60_000) return provMemo ? provMemo.list : FALLBACK_PROVIDERS;
   try {
     const list = extractProviders(await callReset({ action: 'reset_providers' }, 20000));
-    if (list.length) { provMemo = { at: Date.now(), list }; return list; }
+    if (list.length) { provMemo = { at: Date.now(), list }; provFailAt = 0; return list; }
   } catch (e) { console.warn('[keyReset] provider list failed:', e?.message || e); }
+  provFailAt = Date.now();
   return provMemo ? provMemo.list : FALLBACK_PROVIDERS;
 }
 

@@ -1,10 +1,11 @@
 import { syncFromProvider, markOutOfStock, markProductUnavailable } from './autoPrice.js';
 import { providerDownNow } from './srt_storage_product.js';
+import { providerUrl, providerFetch } from './providerUrl.js';
 // src by SRT X CHEATS. Copy right SRT X CHEATS
 export async function fetchRealKey(sku, product, androidId = null) {
   const API_KEY = process.env.RESELLER_API_KEY;
   const MASTER_KEY = process.env.RESELLER_MASTER_KEY;
-  const API_URL = process.env.RESELLER_ENDPOINT || 'https://bantibhaiya.to/api/reseller_v1.php';
+  const API_URL = providerUrl();
 // src by SRT X CHEATS. Copy right SRT X CHEATS
 
   if (!API_KEY) throw new Error('RESELLER_API_KEY missing');
@@ -41,14 +42,8 @@ export async function fetchRealKey(sku, product, androidId = null) {
   let response;
   try {
     // src by SRT X CHEATS. Copy right SRT X CHEATS
-    response = await fetch(API_URL, {
-      method: 'POST',
-      headers,
-      body: formData.toString(),
-      signal: AbortSignal.timeout(15000),
-      // src by SRT X CHEATS. Copy right SRT X CHEATS
-      redirect: 'follow',
-    });
+    // main address first; when Cloudflare says it cannot reach the supplier (522 / 523 ...) the same order goes to the fallback address
+    response = await providerFetch({ method: 'POST', headers, body: formData.toString() }, { readOnly: false, timeoutMs: 20000 });
   } catch (err) {
     if (err.name === 'AbortError') throw new Error('Request timed out. Please try again.');
     throw new Error(`Connection failed: ${err.message}`);
@@ -116,7 +111,7 @@ export async function fetchRealKey(sku, product, androidId = null) {
     throw new Error(String(data.message || data.msg || 'API reported failure').replace(/<[^>]*>/g, ' ').slice(0, 150));
   }
 
-  const key = data.key || data.data?.key || data.result?.key || null;
+  const key = data.key || (Array.isArray(data.keys) && data.keys[0]) || data.data?.key || data.result?.key || null;   // bulk buy: `keys` array, `key` = first key
   if (!key) {
     // src by SRT X CHEATS. Copy right SRT X CHEATS
     console.error('[Reseller] No key in response:', JSON.stringify(data));

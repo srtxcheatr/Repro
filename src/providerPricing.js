@@ -12,6 +12,7 @@ import { db } from './firebase.js';
 import { invalidateCustomProductCache, invalidateMaintenanceCache, setProviderDown, providerDownNow } from './srt_storage_product.js';
 import { normDuration, apiLabel } from './apiMatch.js';
 import { sendNotification } from './notify.js';
+import { providerUrl, providerFetch } from './providerUrl.js';
 
 export const round2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
 
@@ -24,7 +25,7 @@ export const DEFAULT_CFG = {
   userPct: 0,         // extra % on the user price (none)
   resellerPct: 5,     // extra % on the reseller price
   proPct: 10,         // pro reseller tax %
-  intervalHours: 4,   // background price check
+  intervalHours: 12,  // background price check: the supplier allows 1-2 reads per day
   notifyMaintenance: true,
 };
 
@@ -39,7 +40,7 @@ export function sanitizeConfig(c = {}) {
     userPct: num(c.userPct, DEFAULT_CFG.userPct, 0, 1000),
     resellerPct: num(c.resellerPct, DEFAULT_CFG.resellerPct, 0, 1000),
     proPct: num(c.proPct, DEFAULT_CFG.proPct, 0, 1000),
-    intervalHours: num(c.intervalHours, DEFAULT_CFG.intervalHours, 0.25, 168),
+    intervalHours: num(c.intervalHours, DEFAULT_CFG.intervalHours, 12, 168),   // never more often than twice a day
     notifyMaintenance: c.notifyMaintenance !== false,   // phone notification when a product goes into maintenance
   };
 }
@@ -79,7 +80,7 @@ export function calcTiers(d, cfg) {
 }
 
 // ───────────────────────── provider access ─────────────────────────
-const PROVIDER_URL = () => process.env.RESELLER_ENDPOINT || 'https://bantibhaiya.to/api/reseller_v1.php';
+const PROVIDER_URL = providerUrl;
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
 
 // Normalises the `price_list` reply into [{ productId, name, status, maintenance, available, deviceType, gameName, link, image,
@@ -132,19 +133,21 @@ let listMemo = null;       // { at, products, creditRate }
 let listFlight = null;
 let lastGoodAt = 0;        // last time the provider list was read successfully
 
+const supplierDown = (status) => (status >= 500
+  ? `The supplier server is not answering (HTTP ${status}). Try again later.`
+  : `Provider price list HTTP ${status}`);
+
 async function requestPriceList() {
   const API_KEY = process.env.RESELLER_API_KEY;
   const MASTER_KEY = process.env.RESELLER_MASTER_KEY;
   if (!API_KEY || !MASTER_KEY) throw new Error('RESELLER_API_KEY / RESELLER_MASTER_KEY missing');
-  const res = await fetch(PROVIDER_URL(), {
+  const res = await providerFetch({
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'x-master-key': MASTER_KEY, 'User-Agent': UA },
     body: new URLSearchParams({ api_key: API_KEY, action: 'price_list' }).toString(),
-    signal: AbortSignal.timeout(30000),
-    redirect: 'follow',
-  });
+  }, { readOnly: true, timeoutMs: 30000 });
   const text = await res.text();
-  if (res.status >= 400) throw new Error(`Provider price list HTTP ${res.status}`);
+  if (res.status >= 400) throw new Error(supplierDown(res.status));
   let json;
   try { json = JSON.parse(text); } catch (_) { throw new Error('Provider price list is not JSON'); }
   if (json.status !== 'success') throw new Error(`Provider price list: ${String(json.message || json.error || json.status || 'failed').slice(0, 120)}`);
@@ -153,12 +156,33 @@ async function requestPriceList() {
   return { at: Date.now(), products, creditRate: posNum(json.credit_rate) || null };
 }
 
+// The last good price list is kept in Firestore: the admin panel can still show / add products while the supplier server is down.
+const LIST_CACHE = ['config', 'providerListCache'];
+function saveListCache(r) {
+  try {
+    const json = JSON.stringify(r.products);
+    if (json.length < 900_000) db().collection(LIST_CACHE[0]).doc(LIST_CACHE[1]).set({ at: r.at, creditRate: r.creditRate || null, json }).catch(() => {});
+  } catch (_) { /* ignore */ }
+}
+export async function loadCachedPriceList() {
+  try {
+    const d = (await db().collection(LIST_CACHE[0]).doc(LIST_CACHE[1]).get()).data();
+    if (!d || !d.json) return null;
+    return { at: Number(d.at) || 0, creditRate: d.creditRate || null, products: JSON.parse(d.json), stale: true };
+  } catch (_) { return null; }
+}
+// fresh list when the supplier answers, else the saved copy ({ stale: true })
+export async function getListOrCache(opts) {
+  try { return await fetchPriceList(opts); }
+  catch (e) { const c = await loadCachedPriceList(); if (c) return c; throw e; }
+}
+
 // One request at a time; results younger than maxAgeMs are reused.
 export async function fetchPriceList({ maxAgeMs = 0 } = {}) {
   if (listMemo && maxAgeMs && Date.now() - listMemo.at < maxAgeMs) return listMemo;
   if (!listFlight) {
     listFlight = requestPriceList()
-      .then((r) => { listMemo = r; lastGoodAt = r.at; return r; })
+      .then((r) => { listMemo = r; lastGoodAt = r.at; saveListCache(r); return r; })
       .finally(() => { listFlight = null; });
   }
   return listFlight;
@@ -263,6 +287,54 @@ async function applyToDocs(docs, products, cfg) {
 }
 
 // ───────────────────────── 4 hour sync ─────────────────────────
+// ───────────────────────── provider COST (action = "products") ─────────────────────────
+// The catalogue answer lists, per product and duration, YOUR price at the supplier (what `buy` charges) and the wallet balance.
+// That price is the exact cost of a key: it is saved as costInr / costNpr so profit is always correct.
+export function parseCatalogue(json) {
+  const costs = new Map();
+  for (const p of Array.isArray(json?.products) ? json.products : []) {
+    const pid = String(p?.product_id ?? p?.pid ?? '').trim();
+    if (!pid) continue;
+    for (const d of Array.isArray(p.durations) ? p.durations : []) {
+      const inr = posNum(d?.price);
+      if (Number.isFinite(inr) && d?.duration) costs.set(`${pid}|${normDuration(d.duration)}`, inr);
+    }
+  }
+  const bal = Number(json?.balance);
+  return { costs, balance: Number.isFinite(bal) ? bal : null, accountType: String(json?.account_type || '') };
+}
+async function requestCatalogue() {
+  const API_KEY = process.env.RESELLER_API_KEY, MASTER_KEY = process.env.RESELLER_MASTER_KEY;
+  if (!API_KEY || !MASTER_KEY) throw new Error('RESELLER_API_KEY / RESELLER_MASTER_KEY missing');
+  const res = await providerFetch({
+    method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'x-master-key': MASTER_KEY, 'User-Agent': UA },
+    body: new URLSearchParams({ api_key: API_KEY, action: 'products' }).toString(),
+  }, { readOnly: true, timeoutMs: 30000 });
+  if (res.status >= 500) throw new Error(supplierDown(res.status));
+  let json; try { json = JSON.parse(await res.text()); } catch (_) { throw new Error('Provider catalogue is not JSON'); }
+  if (json.status !== 'success') throw new Error(`Provider catalogue: ${String(json.msg || json.message || json.status || 'failed').slice(0, 120)}`);
+  return json;
+}
+export async function syncCosts(cfg) {
+  const cat = parseCatalogue(await requestCatalogue());
+  const snap = await db().collection('customProducts').get();
+  let batch = db().batch(); let n = 0, updated = 0;
+  for (const doc of snap.docs) {
+    const d = doc.data();
+    const inr = cat.costs.get(`${String(d.pid ?? '').trim()}|${normDuration(apiLabel(d))}`);
+    if (!Number.isFinite(inr)) continue;
+    const costNpr = round2(inr * cfg.rate);
+    if (d.costInr === inr && d.costNpr === costNpr) continue;
+    batch.set(doc.ref, { costInr: inr, costNpr }, { merge: true });
+    updated++;
+    if (++n >= 400) { await batch.commit(); batch = db().batch(); n = 0; }
+  }
+  if (n) await batch.commit();
+  if (cat.balance !== null) await db().collection('meta').doc('provider').set({ balance: cat.balance, updatedAt: Date.now(), accountType: cat.accountType }, { merge: true }).catch(() => {});
+  if (updated) invalidateCustomProductCache();
+  return { costsUpdated: updated, balance: cat.balance };
+}
+
 let syncing = null;
 export async function readSyncState() {
   const s = await db().collection(STATE_DOC[0]).doc(STATE_DOC[1]).get();
@@ -277,6 +349,8 @@ async function doSync(reason) {
     await loadProviderDown();                                   // shared flag (other instances / restart)
     result.stockCleared = await clearAutoStock().catch(() => 0);   // out-of-stock marks older than the check interval -> available again
     if (!cfg.enabled) { result.error = 'price sync is switched off'; return result; }
+    // exact cost of every key (the supplier's catalogue price) + wallet balance; a failure here never stops the price sync
+    try { Object.assign(result, await syncCosts(cfg)); } catch (e) { result.costError = String(e?.message || e).slice(0, 160); console.warn('[providerPricing] cost sync failed:', result.costError); }
     const snap = await db().collection('customProducts').where('providerSync', '==', true).get();
     if (!snap.size) { result.ok = true; return result; }
     // If the provider cannot be read nothing is changed (prices stay as they were).
@@ -304,41 +378,28 @@ export function startProviderPriceScheduler() {
     try {
       const cfg = await getConfig({ fresh: true });
       const st = await readSyncState().catch(() => ({}));
-      if (cfg.enabled && Date.now() - Number(st.at || 0) >= cfg.intervalHours * 3600_000 - 30_000) await syncNow('scheduled');
+      const wait = (st.ok === false && st.error ? Math.min(cfg.intervalHours, 2) : cfg.intervalHours) * 3600_000;
+      if (cfg.enabled && Date.now() - Number(st.at || 0) >= wait - 30_000) await syncNow('scheduled');
     } catch (e) { console.error('[providerPricing] tick failed:', e?.message || e); }
   };
   setTimeout(tick, 25_000);                 // shortly after boot (a sleeping host wakes up late)
-  timer = setInterval(tick, 10 * 60_000);   // checks every 10 min, runs once the interval (4 h) has passed
+  timer = setInterval(tick, 10 * 60_000);   // checks every 10 min, runs once the interval (12 h) has passed
   timer.unref?.();
 }
 
 // ───────────────────────── purchase time check ─────────────────────────
-// Called BEFORE the balance check: reads the provider price list, finds the product by pid, rewrites the price of ALL its
-// durations (user / reseller / pro) and returns what the buyer needs. Never touches products that are not provider-synced.
-//   { skipped: true }                          no provider-synced product with that pid
-//   { ok: true, available, found }             prices are fresh
-//   { ok: true, stale: true, available: true } provider list unreachable but the last good read is recent: use stored prices
-//   { ok: false, error }                       cannot confirm the price -> do not sell
-const STALE_OK_MS = 6 * 3600_000;
+// NO supplier request here any more: the supplier asks for the price list to be read only 1-2 times a day (the scheduled sync above).
+// At purchase time we only look at what the last sync stored (stock / maintenance flags) and use the stored prices.
+//   { skipped: true }                      no provider-synced product with that pid
+//   { ok: true, local: true, available }   available=false when the supplier said "maintenance" at the last sync
 export async function refreshForPurchase(pid) {
   const want = String(pid ?? '').trim();
   if (!want) return { skipped: true };
   const snap = await db().collection('customProducts').where('pid', '==', want).get();
-  const docs = snap.docs.filter((d) => d.data().providerSync === true);
+  const docs = snap.docs.map((d) => d.data()).filter((d) => d.providerSync === true);
   if (!docs.length) return { skipped: true };
-  const cfg = await getConfig();
-  try {
-    const list = await fetchPriceList({ maxAgeMs: 5000 });
-    const prov = list.products.find((p) => String(p.productId) === want);
-    const r = await applyToDocs(docs, list.products, cfg);
-    return { ok: true, found: !!prov, available: !!prov && prov.available, status: prov ? prov.status : 'missing', ...r };
-  } catch (e) {
-    console.error('[providerPricing] purchase price check failed:', e?.message || e);
-    let lastOk = lastGoodAt;
-    if (!lastOk) { const st = await readSyncState().catch(() => ({})); lastOk = st.ok ? Number(st.at || 0) : 0; }
-    if (lastOk && Date.now() - lastOk < STALE_OK_MS) return { ok: true, stale: true, found: true, available: true };
-    return { ok: false, error: 'Could not check the live price right now. Please try again in a minute.' };
-  }
+  const down = docs.some((d) => d.providerMaintenance === true || (d.providerStatus && d.providerStatus !== 'active'));
+  return { ok: true, local: true, found: true, available: !down };
 }
 
 // ───────────────────────── adding a provider product to the store ─────────────────────────

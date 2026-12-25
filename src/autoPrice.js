@@ -62,7 +62,7 @@ export async function markOutOfStock(sku) {
     const d = (await ref.get()).data();
     if (d?.outOfStock && !d.outOfStockUntil) return; // keep a manual out-of-stock
     const cfg = await getConfig().catch(() => null);
-    const hours = cfg?.intervalHours || 4;   // re-checked after the same 4 hours as the price sync
+    const hours = Number(process.env.STOCK_RECHECK_HOURS) > 0 ? Number(process.env.STOCK_RECHECK_HOURS) : 4;   // the duration is offered again after 4 h (no supplier request)
     const alreadyOut = !!(d?.outOfStock && d.outOfStockUntil > Date.now());
     await ref.set({ outOfStock: true, outOfStockUntil: Date.now() + hours * 3600000,
       outOfStockMessage: 'Out of stock — check back soon.' }, { merge: true });
@@ -82,7 +82,7 @@ export async function markOutOfStock(sku) {
 export async function markProductUnavailable(sku, product) {
   try {
     const cfg = await getConfig().catch(() => null);
-    const hours = cfg?.intervalHours || 4;
+    const hours = Number(process.env.STOCK_RECHECK_HOURS) > 0 ? Number(process.env.STOCK_RECHECK_HOURS) : 4;
     const pid = String(product?.pid ?? '').trim();
     const skus = new Set([sku]);
     if (pid) (await db().collection('customProducts').where('pid', '==', pid).get()).forEach((d) => skus.add(d.id));
