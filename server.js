@@ -3,8 +3,6 @@ import './src/loadEnv.js';
 import express from 'express';
 import userRoutes from './routes/user.js';
 import adminRoutes from './routes/srt_x_owner.js';
-import downloadRoutes from './routes/downloads.js';
-import adminDownloadRoutes from './routes/admin-downloads.js';
 // src by SRT X CHEATS. Copy right SRT X CHEATS
 import purchaseRoutes from './routes/purchase.js';
 import gloryRoutes from './routes/gulaa_bot.js';
@@ -24,9 +22,17 @@ import proLoginRoutes from './routes/pro-login.js';
 import proIdRoutes from './routes/pro-id.js';
 import subResellerRoutes from './routes/sub-reseller.js';
 import referralRoutes from './routes/referral.js';
-import keyResetRoutes from './routes/key-reset.js';
-import storeBotUserRoutes, { webhookRouter as storeBotWebhook } from './routes/store-bot.js';
-import { registerStoreWebhook } from './src/storeBot.js';
+// OPTIONAL FEATURES (key reset, Telegram store bot, download pages): loaded safely. If one of their files is missing on the server the
+// backend still starts, the feature is skipped and the reason is written to the log.
+async function optional(path, label) {
+  try { return await import(path); }
+  catch (e) { console.error(`[boot] ${label} NOT loaded (${path}): ${String(e.message).split('\n')[0]}`); return null; }
+}
+const keyResetMod = await optional('./routes/key-reset.js', 'Key reset');
+const storeBotMod = await optional('./routes/store-bot.js', 'Telegram store bot routes');
+const storeBotLib = await optional('./src/storeBot.js', 'Telegram store bot');
+const downloadMod = await optional('./routes/downloads.js', 'Download pages (public)');
+const adminDownloadMod = await optional('./routes/admin-downloads.js', 'Download pages (admin)');
 import { registerPublicWebhook } from './src/publicBot.js';
 import { registerDepositWebhook } from './src/depositBot.js';
 import { startHealthMonitor } from './src/healthMonitor.js';
@@ -180,11 +186,10 @@ app.use('/api/pro-login', proLoginRoutes);
 app.use('/api/pro-id', proIdRoutes);
 app.use('/api/sub-reseller', subResellerRoutes);
 app.use('/api/referral', referralRoutes);
-app.use('/api/key-reset', keyResetRoutes);
-app.use('/api/store-bot', storeBotUserRoutes);
-app.use('/api/telegram', storeBotWebhook);
-app.use('/api/admin/download-pages', adminDownloadRoutes);
-app.use('/api/downloads', downloadRoutes);
+if (keyResetMod) app.use('/api/key-reset', keyResetMod.default);
+if (storeBotMod) { app.use('/api/store-bot', storeBotMod.default); app.use('/api/telegram', storeBotMod.webhookRouter); }
+if (adminDownloadMod) app.use('/api/admin/download-pages', adminDownloadMod.default);   // before /api/admin
+if (downloadMod) app.use('/api/downloads', downloadMod.default);
 app.use('/api/admin', adminRoutes);
 // src by SRT X CHEATS. Copy right SRT X CHEATS
 app.use('/api/employee', employeeRoutes);
@@ -221,7 +226,7 @@ app.listen(PORT, () => {
   registerTopupWebhook().catch(() => {});
   registerPublicWebhook().catch(() => {});
   registerDepositWebhook().catch(() => {});
-  registerStoreWebhook().catch(() => {});      // Telegram store bot (token saved in the admin panel)
+  if (storeBotLib) storeBotLib.registerStoreWebhook().catch(() => {});      // Telegram store bot (token saved in the admin panel)
   startHealthMonitor();
   startProviderPriceScheduler();   // provider price list check every 4 hours
   loadProviderDown();              // 'API in maintenance' flag survives a restart
