@@ -52,7 +52,6 @@ router.post('/check', asyncHandler(async (req, res) => {
   if (p.error) return res.status(400).json({ success: false, error: p.error });
   const u = await loadUser(req.uid);
   if (u.ban || u.banned) return res.status(403).json({ success: false, error: 'Account blocked.' });
-  if (!(await ownsKey(req.uid, u, p.key))) return res.status(403).json({ success: false, error: 'This key was not bought on your account.' });
   let r;
   try { r = await callReset({ action: 'check_key', provider_id: String(p.providerId), key: p.key }); }
   catch (e) { return res.status(502).json({ success: false, error: shortMsg(e.message) }); }
@@ -67,7 +66,6 @@ router.post('/reset', asyncHandler(async (req, res) => {
   const u = await loadUser(req.uid);
   if (u.ban || u.banned) return res.status(403).json({ success: false, error: 'Account blocked.' });
   const owned = ownedKeys(u).find((k) => k.key === p.key);
-  if (!owned && !(await ownsKey(req.uid, u, p.key))) return res.status(403).json({ success: false, error: 'This key was not bought on your account.' });
 
   const cap = dailyCap(u.role || 'user');
   if (!(await reserve(req.uid, cap))) return res.status(429).json({ success: false, error: `You used all ${cap} resets for today. Try again tomorrow.` });
