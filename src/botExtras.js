@@ -1,6 +1,6 @@
 // Everything the store bot does inside the chat: account, name, key reset, API, Pi key, downloads.
 import { db } from './firebase.js';
-import { callReset, getProviders, suggestProvider, learnedMap, learnedFor, learn, dailyCap, reserve, refund, ownedKeys, maskKey } from './keyReset.js';
+import { callReset, getProviders, dailyCap, reserve, refund, ownedKeys, maskKey } from './keyReset.js';
 import { generateCredentials, generatePiCredentials, getApiSettings, encryptSecret, decryptSecret } from './apiClients.js';
 import { isResellerTier } from './proTier.js';
 import { assertUnlocked } from './profileRules.js';
@@ -42,8 +42,7 @@ async function keys(uid, d, kind, make) {
   catch { return { hidden: true }; }
 }
 
-async function doReset({ uid, d, key, providerId, row }) {
-  if (!ownedKeys(d).some((k) => k.key === key)) return '❌ This key was not bought on your account.';
+async function doReset({ uid, d, key, providerId }) {
   const cap = dailyCap(d.role || 'user');
   if (!(await reserve(uid, cap))) return `❌ You used all ${cap} resets for today.`;
   let ok = false, msg = '';
@@ -51,27 +50,35 @@ async function doReset({ uid, d, key, providerId, row }) {
   catch (e) { msg = 'Reset service did not answer.'; }
   db().collection('keyResetLogs').add({ uid, email: d.email || '', role: d.role || 'user', key: maskKey(key), providerId, ok, msg, at: Date.now() }).catch(() => {});
   if (!ok) { await refund(uid); return `❌ ${esc(msg || 'Reset failed.')}`; }
-  if (row) learn(row, providerId);
   return `✅ ${esc(msg || 'Key reset successfully')}`;
 }
 
-// action: acc | name | reset | r:<n> | p:<id> | api | pi | mk:api | mk:pi | dl | d:<n>
+// action: acc | name | reset | r:<providerId> | api | pi | mk:api | mk:pi | dl | d:<n>
 export async function extra(ctx, action) {
   const { uid, d, show, setSession, session, clearSession, isPrivate } = ctx;
   const role = d.role || 'user';
   if (!isPrivate) return show('Open a private chat with the bot for this.');
   if (action === 'acc') return show(`👤 <b>Account</b>\nName: ${esc(d.profileName || '-')}\nEmail: ${esc(d.email || '-')}\nRole: ${esc(role.toUpperCase())}\nBalance: ${Number(d.balance || 0)}\nKeys bought: ${Number(d.totalKeysBought || 0)}\nUID: <code>${esc(uid)}</code>`, [[{ text: '✏️ Change name', callback_data: 'x:name' }], BACK]);
   if (action === 'name') { await setSession({ step: 'x_name' }); return show('✏️ Send your new name (2–40 characters), or /cancel.'); }
-  if (action === 'reset' || action === 'dl') {
-    const rows = rowsOf(d);
-    const p = action === 'reset' ? 'x:r:' : 'x:d:';
-    return show(rows.length ? (action === 'reset' ? '🗝️ Choose the product to reset:' : '📥 Choose a product:') : 'You have not bought any key yet.', [...rows.map((r, i) => [{ text: r, callback_data: p + i }]), BACK]);
+  if (action === 'reset' || action.startsWith('reset:')) {
+    await clearSession();
+    const all = await getProviders(); const page = Number(action.split(':')[1]) || 0;
+    const btns = all.slice(page * 40, page * 40 + 40).map((p) => ({ text: String(p.name), callback_data: `x:r:${p.id}` }));
+    const grid = []; for (let i = 0; i < btns.length; i += 2) grid.push(btns.slice(i, i + 2));
+    const nav = [];
+    if (page > 0) nav.push({ text: '◀️ Previous', callback_data: `x:reset:${page - 1}` });
+    if (all.length > (page + 1) * 40) nav.push({ text: 'Next ▶️', callback_data: `x:reset:${page + 1}` });
+    return show(all.length ? '🗝️ Choose the product:' : 'The reset list is not available right now.', [...grid, ...(nav.length ? [nav] : []), BACK]);
   }
-  if (action.startsWith('r:')) { const row = rowsOf(d)[Number(action.slice(2))]; if (!row) return extra(ctx, 'reset'); await setSession({ step: 'x_key', row }); return show(`Send the <b>${esc(row)}</b> key now 🗝️`); }
-  if (action.startsWith('p:')) {
-    const s = await session(); await clearSession();
-    if (!s?.key) return extra(ctx, 'reset');
-    return show(await doReset({ uid, d, key: s.key, row: s.row, providerId: Number(action.slice(2)) }), [BACK]);
+  if (action === 'dl') {
+    const rows = rowsOf(d);
+    return show(rows.length ? '📥 Choose a product:' : 'You have not bought any key yet.', [...rows.map((r, i) => [{ text: r, callback_data: `x:d:${i}` }]), BACK]);
+  }
+  if (action.startsWith('r:')) {
+    const p = (await getProviders()).find((x) => String(x.id) === action.slice(2));
+    if (!p) return extra(ctx, 'reset');
+    await setSession({ step: 'x_key', providerId: Number(p.id) });
+    return show(`Send the <b>${esc(p.name)}</b> key now 🗝️`, [BACK]);
   }
   if (action.startsWith('d:')) {
     const row = rowsOf(d)[Number(action.slice(2))]; const page = row ? await getPublicPage(row) : null;
@@ -108,11 +115,7 @@ export async function extraText(ctx, s, text) {
     await clearSession(); return show('✅ Name changed.', [BACK]);
   }
   const key = text.trim();
-  const found = ownedKeys(d).find((k) => k.key === key);
-  if (!found) return show('❌ That key is not in your purchases. Send it again, or /cancel.');
-  const [providers, map] = await Promise.all([getProviders(), learnedMap()]);
-  const providerId = learnedFor(map, found.row) || suggestProvider(found.row || found.name, providers);
-  if (providerId) { await clearSession(); return show(await doReset({ uid, d, key, row: found.row, providerId }), [BACK]); }
-  await setSession({ step: 'x_pick', key, row: found.row || '' });
-  return show('Choose the hack of this key:', [...providers.slice(0, 40).map((p) => [{ text: String(p.name), callback_data: `x:p:${p.id}` }]), BACK]);
+  if (!/^[A-Za-z0-9_\-:.]{6,120}$/.test(key)) return show('❌ That does not look like a key. Send it again, or /cancel.');
+  await clearSession();
+  return show(await doReset({ uid, d, key, providerId: s.providerId }), [[{ text: '🗝️ Reset another', callback_data: 'x:reset' }], BACK]);
 }
