@@ -207,7 +207,7 @@ const shortHash = (s) => crypto.createHash('sha1').update(String(s)).digest('hex
 const trunc = (s, n) => { s = String(s || ''); return s.length > n ? s.slice(0, n - 1) + '…' : s; };
 const dateNp = (iso) => { try { return new Date(iso).toLocaleString('en-GB', { timeZone: 'Asia/Kathmandu', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }); } catch (_) { return ''; } };
 
-const MENU_KB = [[{ text: '🛒 Shop', callback_data: 'shop' }, { text: '⚙️ Settings', callback_data: 'set' }], [{ text: '📜 History', callback_data: 'his' }, { text: '💰 Add balance', callback_data: 'dep' }]];
+const MENU_KB = [[{ text: '👤 Account', callback_data: 'x:acc' }, { text: '📥 Downloads', callback_data: 'x:dl' }], [{ text: '🔌 API', callback_data: 'x:api' }, { text: '🔑 Pi key', callback_data: 'x:pi' }], [{ text: '🛒 Shop', callback_data: 'shop' }, { text: '⚙️ Settings', callback_data: 'set' }], [{ text: '📜 History', callback_data: 'his' }, { text: '💰 Add balance', callback_data: 'dep' }]];
 
 async function profileCard(uid, d) {
   const rate = await getNrpPerUsd();
@@ -281,6 +281,9 @@ async function onMessage(msg) {
 
   // ---- connected: commands and normal words ----
   const t = text.toLowerCase();
+  const extra = /^\/(account|profile)\b|\baccount details?\b|\bprofile\b/.test(t) ? 'acc' : /^\/(pikey|pi)\b|\bpi ?key\b/.test(t) ? 'pi'
+    : /^\/api\b|\bapi\b/.test(t) ? 'api' : /^\/(download|downloads)\b|\bdownload/.test(t) ? 'dl' : null;
+  if (extra) return showExtra(chat, null, lk, extra);
   if (/^\/(shop|buy)\b/.test(t) || /\b(buy|shop|store|product|products|purchase|kharid|key|keys)\b/.test(t)) return showShop(chat, null, lk, 0);
   if (/^\/(deposit|addbalance)\b/.test(t) || /\b(add\s*(money|balance|fund|funds|diamond)|deposit|top[\s-]?up|load|recharge|payment|qr|pay)\b/.test(t)) return startDeposit(chat, tgId, lk);
   if (/^\/balance\b/.test(t) || /\b(balance|wallet|credit|bal)\b/.test(t)) return sendMenu(chat, null, lk.uid, lk.d);
@@ -449,6 +452,24 @@ async function showHistory(chat, mid, lk) {
     : 'No purchases yet.';
   return show(chat, mid, `📜 <b>History</b> (last ${list.length || 0})\n${LONG}\n${body}`, [[{ text: '🛒 Shop', callback_data: 'sp:0' }, { text: '⬅ Menu', callback_data: 'menu' }]]);
 }
+// Account / API / Pi key / Downloads. Secret keys are never posted in chat.
+async function showExtra(chat, mid, lk, kind) {
+  const site = String(process.env.SITE_URL || 'https://www.srtxcheats.com').replace(/\/+$/, '');
+  const d = lk.d;
+  const clean = (v) => String(v ?? '').replace(/[<>&]/g, '');
+  let text; let url = `${site}/dashboard.php`;
+  if (kind === 'acc') {
+    text = `👤 <b>Account</b>\nName: ${clean(d.profileName || d.loginName || '-')}\nRole: ${clean(d.role || 'user').toUpperCase()}\nBalance: ${Number(d.balance || 0)}\nKeys bought: ${Number(d.totalKeysBought || 0)}`;
+    url = `${site}/profile.php`;
+  } else if (kind === 'dl') {
+    text = '📥 <b>Downloads</b>\nOpen the store, pick your product and press Download.'; url = `${site}/store.php`;
+  } else {
+    const c = await db().collection(kind === 'pi' ? 'piClients' : 'apiClients').doc(lk.uid).get();
+    text = `${kind === 'pi' ? '🔑 <b>Pi key</b>' : '🔌 <b>API</b>'}\n${c.exists ? `Active key: ${clean(c.data().prefix)}…` : 'No key yet.'}\nCreate or view it on the website.`;
+  }
+  return show(chat, mid, text, [[{ text: '🌐 Open website', url }], [{ text: '⬅️ Menu', callback_data: 'menu' }]]);
+}
+
 async function showSettings(chat, mid, lk) {
   const t = lk.d.telegramStore || {};
   return show(chat, mid, `⚙️ <b>Settings</b>\n${LONG}\n${await profileCard(lk.uid, lk.d)}\n${LONG}\nTelegram: ${t.username ? '@' + esc(t.username) : 'connected'}\nEdit your name / number on the website Profile page.`,
@@ -494,6 +515,7 @@ async function onCallback(cb) {
   if (blocked(lk.d)) return void (await answer(cb.id, 'Account blocked', true));
   await answer(cb.id);
 
+  if (data.startsWith('x:')) return showExtra(chat, mid, lk, data.slice(2));
   if (data === 'menu') { await clearSession(tgId); return sendMenu(chat, mid, lk.uid, lk.d); }
   if (data === 'shop') return showShop(chat, mid, lk, 0);
   if (data.startsWith('sp:')) return showShop(chat, mid, lk, Number(data.slice(3)) || 0);

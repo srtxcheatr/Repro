@@ -1,3 +1,4 @@
+import { getConfig } from './providerPricing.js';
 // src by SRT X CHEATS. Copy right SRT X CHEATS
 import { CATALOG } from './catalog1.js';
 import { CATALOG_RESELLER } from './catalog2.js';
@@ -29,7 +30,14 @@ export function catalogFind(sku, role = 'user', opts = {}) {
 
 // prices are always whole paisa: 11.7383638 -> 11.74
 const to2 = (v) => (v == null || v === '' || !Number.isFinite(Number(v)) ? v : Math.round(Number(v) * 100) / 100);
+// Pro admin price is worked out live from the provider cost, so a changed % applies without a new sync.
+let adminCfg = null;
+async function loadAdminCfg() { try { adminCfg = await getConfig(); } catch { /* keep the last one */ } }
 export function tierPrice(p, role, opts = {}) {
+  if (role === 'pro_admin' && adminCfg) {
+    const cost = Number(p.proBaseNrp) || Number(p.providerProInr) * adminCfg.rate;
+    if (cost > 0) return to2(cost * (1 + adminCfg.proAdminPct / 100));
+  }
   const pro = Number(p.priceProReseller);
   if (role === 'pro_admin') return to2(p.priceProAdmin ?? p.priceProReseller ?? p.priceReseller ?? p.price);
   if (['pro_reseller','pro_admin'].includes(role)) return to2(p.priceProReseller ?? p.priceReseller ?? p.price);
@@ -169,6 +177,7 @@ export function invalidateCustomProductCache() {
 export async function findCustomProductFresh(sku, role = 'user', opts = {}) {
   if (!sku) return null;
   const snap = await db().collection('customProducts').doc(sku).get();
+  if (role === 'pro_admin') await loadAdminCfg();
   return snap.exists ? applyCustomRole(snap.data(), role, opts) : null;
 }
 // src by SRT X CHEATS. Copy right SRT X CHEATS
@@ -267,6 +276,7 @@ export function adjustCustomStock(sku, delta) {
 }
 
 export async function getLiveCatalog(role = 'user', opts = {}) {
+  if (role === 'pro_admin') await loadAdminCfg();
   let base = { ...catalogForRole(role) };
   if (role === 'sub_reseller') {   // static entries: show the sub's marked-up price
     for (const [k, p] of Object.entries(base)) {
