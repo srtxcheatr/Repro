@@ -3,6 +3,8 @@ import './src/loadEnv.js';
 import express from 'express';
 import userRoutes from './routes/user.js';
 import adminRoutes from './routes/srt_x_owner.js';
+import downloadRoutes from './routes/downloads.js';
+import adminDownloadRoutes from './routes/admin-downloads.js';
 // src by SRT X CHEATS. Copy right SRT X CHEATS
 import purchaseRoutes from './routes/purchase.js';
 import gloryRoutes from './routes/gulaa_bot.js';
@@ -181,6 +183,8 @@ app.use('/api/referral', referralRoutes);
 app.use('/api/key-reset', keyResetRoutes);
 app.use('/api/store-bot', storeBotUserRoutes);
 app.use('/api/telegram', storeBotWebhook);
+app.use('/api/admin/download-pages', adminDownloadRoutes);
+app.use('/api/downloads', downloadRoutes);
 app.use('/api/admin', adminRoutes);
 // src by SRT X CHEATS. Copy right SRT X CHEATS
 app.use('/api/employee', employeeRoutes);
