@@ -33,7 +33,7 @@ export const proPayFor = (credit) => Math.ceil(Number(credit) * (1 + PRO_DEPOSIT
 
 export function depositQuote(role, amount, diamonds) {
   amount = Number(amount);
-  if (role === 'pro_reseller' || role === 'sub_reseller') {   // a sub reseller tops up exactly like a pro (same charge)
+  if (['pro_reseller','pro_admin'].includes(role) || role === 'sub_reseller') {   // a sub reseller tops up exactly like a pro (same charge)
     if (diamonds == null || diamonds === '') {                    // e.g. the Telegram deposit flow: only the Rs paid is known
       const credit = Math.floor(amount / (1 + PRO_DEPOSIT_FEE_PCT / 100) + 1e-9);
       if (!(credit > 0)) return { ok: false, error: 'Deposit amount is too small.' };

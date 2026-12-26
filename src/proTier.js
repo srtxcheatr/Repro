@@ -8,20 +8,21 @@ export const PRO_MIN_DEPOSIT = envNum(process.env.PRO_RESELLER_MIN_DEPOSIT, 3500
 export const RESELLER_MIN_KEYS = Number(process.env.RESELLER_MIN_KEYS) > 0 ? Number(process.env.RESELLER_MIN_KEYS) : 0;   // optional keys needed for Reseller (default none)
 export const PRO_MIN_KEYS = envNum(process.env.PRO_RESELLER_MIN_KEYS, 8);
 
-export const ROLES = ['user', 'reseller', 'pro_reseller'];   // roles an admin can pick; 'sub_reseller' is only created by a pro
-export const ROLE_LABEL = { user: 'USER', reseller: 'USER', pro_reseller: 'PRO RESELLER', sub_reseller: 'SUB RESELLER' };
+export const ROLES = ['user', 'reseller', 'pro_reseller', 'pro_admin'];   // roles an admin can pick; 'sub_reseller' is only created by a pro
+export const ROLE_LABEL = { user: 'USER', reseller: 'USER', pro_reseller: 'PRO RESELLER', pro_admin: 'PRO ADMIN', sub_reseller: 'SUB RESELLER' };
 // Pro can still unlock by deposit (10+ keys + one 3500 deposit). Set PRO_AUTO_UNLOCK=0 to turn that off
 // (pro is then only available through the 800-diamond PRO ID or an admin-created account).
 export const PRO_AUTO_UNLOCK = String(process.env.PRO_AUTO_UNLOCK ?? '0') === '1';   // default OFF: Pro is paid (PRO ID) or set by admin
 // src by SRT X CHEATS. Copy right SRT X CHEATS
 
 // RESELLER mode is back: reseller + pro reseller are the "reseller tier" (API, referral, panel link ...)
-export const isResellerTier = (role) => role === 'reseller' || role === 'pro_reseller';
+export const isResellerTier = (role) => role === 'reseller' || ['pro_reseller','pro_admin'].includes(role);
 export const effectiveRole = (role) => (role || 'user');
 
 export function normalizeRole(input) {
   const t = String(input || '').trim().toLowerCase().replace(/[\s_-]+/g, '');
   // src by SRT X CHEATS. Copy right SRT X CHEATS
+  if (t === 'proadmin') return 'pro_admin';
   if (t === 'user' || t === 'u') return 'user';
   if (t === 'reseller' || t === 'r') return 'reseller';
   if (t === 'proreseller' || t === 'pro' || t === 'p') return 'pro_reseller';
@@ -34,7 +35,7 @@ export function depositUpdate(data, amount, balanceAfter, nowIso = new Date().to
   const amt = Number(amount);
   if (!(amt > 0)) return none;
   const role = (data && data.role) || 'user';
-  if (role === 'pro_reseller' || role === 'sub_reseller') return none;
+  if (['pro_reseller','pro_admin'].includes(role) || role === 'sub_reseller') return none;
   const keys = Number((data && data.totalKeysBought) || 0);
 // src by SRT X CHEATS. Copy right SRT X CHEATS
 
@@ -62,7 +63,7 @@ export function roleChangeUpdate(data, role, by, nowIso = new Date().toISOString
   // src by SRT X CHEATS. Copy right SRT X CHEATS
   const pr = (data && data.proReseller) || {};
   const fields = { role };
-  if (role === 'pro_reseller') {
+  if (['pro_reseller','pro_admin'].includes(role)) {
     fields.proReseller = { ...pr, status: 'active', activatedAt: nowIso, manual: true };
   } else if (['active', 'approved', 'pending'].includes(pr.status)) {
     // src by SRT X CHEATS. Copy right SRT X CHEATS
@@ -77,7 +78,7 @@ export function proPublicState(data) {
   const pr = (data && data.proReseller) || {};
   const role = (data && data.role) || 'user';
   return {
-    status: role === 'pro_reseller' ? 'active' : 'none',
+    status: ['pro_reseller','pro_admin'].includes(role) ? 'active' : 'none',
     required: PRO_MIN_DEPOSIT,
     deposited: Number(pr.depositSinceApproval || 0),
     keys: Number((data && data.totalKeysBought) || 0),

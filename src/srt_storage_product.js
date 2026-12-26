@@ -12,7 +12,7 @@ export { CATALOG, CATALOG_RESELLER, CATALOG_PRO };
 
 export function catalogFind(sku, role = 'user', opts = {}) {
   let p;
-  if (role === 'pro_reseller' || role === 'sub_reseller') {
+  if (['pro_reseller','pro_admin'].includes(role) || role === 'sub_reseller') {
     p = CATALOG_PRO[sku] ?? CATALOG_RESELLER[sku] ?? CATALOG[sku] ?? null;
     if (p && role === 'sub_reseller') {
       const pct = cleanProfitPercent(opts.profitPercent);
@@ -31,7 +31,8 @@ export function catalogFind(sku, role = 'user', opts = {}) {
 const to2 = (v) => (v == null || v === '' || !Number.isFinite(Number(v)) ? v : Math.round(Number(v) * 100) / 100);
 export function tierPrice(p, role, opts = {}) {
   const pro = Number(p.priceProReseller);
-  if (role === 'pro_reseller') return to2(p.priceProReseller ?? p.priceReseller ?? p.price);
+  if (role === 'pro_admin') return to2(p.priceProAdmin ?? p.priceProReseller ?? p.priceReseller ?? p.price);
+  if (['pro_reseller','pro_admin'].includes(role)) return to2(p.priceProReseller ?? p.priceReseller ?? p.price);
   if (role === 'sub_reseller') {
     const pct = cleanProfitPercent(opts.profitPercent);
     if (pct == null) return to2(p.price);                          // unknown margin: safest is the user price
@@ -57,7 +58,7 @@ function applyCustomRole(p, role, opts = {}) {
 }
 
 export function catalogForRole(role = 'user') {
-  if (role === 'pro_reseller' || role === 'sub_reseller') return { ...CATALOG_RESELLER, ...CATALOG_PRO };
+  if (['pro_reseller','pro_admin'].includes(role) || role === 'sub_reseller') return { ...CATALOG_RESELLER, ...CATALOG_PRO };
   if (role === 'reseller') return { ...CATALOG, ...CATALOG_RESELLER };
   // src by SRT X CHEATS. Copy right SRT X CHEATS
   return CATALOG;

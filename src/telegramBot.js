@@ -187,7 +187,7 @@ async function reportProIds(chat) {
     const header = `🆔 <b>PRO ID LIST</b>\nTotal PRO ID accounts: <b>${rows.length}</b> (disabled: ${rows.filter((r) => r.disabled).length})`;
     if (!rows.length) return void (await say(chat, `${header}\n\nNo PRO ID has been created yet.`));
     const blocks = rows.map((r, i) => {
-      const kind = r.u.role === 'sub_reseller' ? 'SUB RESELLER' : (r.u.role === 'pro_reseller' ? 'PRO RESELLER' : roleTag(r.u.role));
+      const kind = r.u.role === 'sub_reseller' ? 'SUB RESELLER' : (['pro_reseller','pro_admin'].includes(r.u.role) ? 'PRO RESELLER' : roleTag(r.u.role));
       return `${i + 1}. <b>${esc(r.u.profileName || r.name || r.username)}</b> · ${esc(kind)}${r.disabled ? ' · ⛔ disabled' : ''}${r.u.ban ? ' 🚫' : ''}\n` +
         `   👤 login <code>${esc(r.username)}</code>\n` +
         `   💰 ${esc(nrp(r.u.balance))} · 🔑 ${Number(r.u.totalKeysBought || 0)} keys${r.lastLoginAt ? ` · last login ${esc(String(r.lastLoginAt).slice(0, 10))}` : ''}\n` +

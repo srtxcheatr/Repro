@@ -173,7 +173,7 @@ export function nrpPriceForRole(role) {
   const user = num(process.env.GLORY_PRICE_USER_NRP) ?? num(process.env.GLORY_PRICE_BASIC_NRP) ?? 250;
   // src by SRT X CHEATS. Copy right SRT X CHEATS
   const reseller = num(process.env.GLORY_PRICE_RESELLER_NRP) ?? user;
-  if (role === 'pro_reseller') return num(process.env.GLORY_PRICE_PRO_NRP) ?? reseller;
+  if (['pro_reseller','pro_admin'].includes(role)) return num(process.env.GLORY_PRICE_PRO_NRP) ?? reseller;
   return user;
 }
 // src by SRT X CHEATS. Copy right SRT X CHEATS

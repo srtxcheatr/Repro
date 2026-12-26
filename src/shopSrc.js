@@ -41,7 +41,7 @@ function parseLine(line) {
 }
 
 export function shopSrcPrice(p, role) {
-  if (role === 'pro_reseller') return Number(p.priceProReseller ?? p.priceReseller ?? p.price);
+  if (['pro_reseller','pro_admin'].includes(role)) return Number(p.priceProReseller ?? p.priceReseller ?? p.price);
   const pro = Number(p.priceProReseller);
   return pro > 0 ? Math.round(pro * 3 * 100) / 100 : Number(p.price);    // user (no reseller mode any more): pro price x 3
 }

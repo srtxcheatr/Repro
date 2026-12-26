@@ -25,6 +25,7 @@ export const DEFAULT_CFG = {
   userPct: 0,         // extra % on the user price (none)
   resellerPct: 5,     // extra % on the reseller price
   proPct: 10,         // pro reseller tax %
+  proAdminPct: 5,     // pro admin profit %
   intervalHours: 12,  // background price check: the supplier allows 1-2 reads per day
   notifyMaintenance: true,
 };
@@ -40,6 +41,7 @@ export function sanitizeConfig(c = {}) {
     userPct: num(c.userPct, DEFAULT_CFG.userPct, 0, 1000),
     resellerPct: num(c.resellerPct, DEFAULT_CFG.resellerPct, 0, 1000),
     proPct: num(c.proPct, DEFAULT_CFG.proPct, 0, 1000),
+    proAdminPct: num(c.proAdminPct, DEFAULT_CFG.proAdminPct, 0, 1000),
     intervalHours: num(c.intervalHours, DEFAULT_CFG.intervalHours, 12, 168),   // never more often than twice a day
     notifyMaintenance: c.notifyMaintenance !== false,   // phone notification when a product goes into maintenance
   };
@@ -76,7 +78,8 @@ export function calcTiers(d, cfg) {
   const proBase = Number.isFinite(p) ? round2(p * cfg.rate) : null;
   const priceProReseller = Number.isFinite(p) ? round2(p * cfg.rate * (1 + cfg.proPct / 100)) : priceReseller;
   const proTax = proBase === null ? 0 : round2(priceProReseller - proBase);
-  return { price, priceReseller, priceProReseller, proBaseNrp: proBase, proTaxNrp: proTax };
+  const priceProAdmin = Number.isFinite(p) ? round2(p * cfg.rate * (1 + cfg.proAdminPct / 100)) : priceProReseller;
+  return { price, priceReseller, priceProReseller, priceProAdmin, proBaseNrp: proBase, proTaxNrp: proTax };
 }
 
 // ───────────────────────── provider access ─────────────────────────
@@ -207,7 +210,7 @@ export function flatRows(products, cfg) {
 }
 
 // ───────────────────────── applying prices to the store ─────────────────────────
-const SAME_KEYS = ['providerOutOfStock', 'downloadLink', 'price', 'priceReseller', 'priceProReseller', 'proBaseNrp', 'proTaxNrp', 'providerStatus', 'providerMaintenance', 'providerMissing'];
+const SAME_KEYS = ['providerOutOfStock', 'downloadLink', 'price', 'priceReseller', 'priceProReseller', 'priceProAdmin', 'proBaseNrp', 'proTaxNrp', 'providerStatus', 'providerMaintenance', 'providerMissing'];
 
 // The provider's update / join link, only when it is a real http(s) URL.
 export const apiLink = (v) => { const t = String(v ?? '').trim(); return /^https?:\/\/\S{3,480}$/i.test(t) ? t : ''; };
@@ -256,7 +259,7 @@ async function applyToDocs(docs, products, cfg) {
     }
     if (patch.providerMissing) out.missing++;
     if (!changed(doc, patch)) continue;   // nothing new: no write
-    if (['price', 'priceReseller', 'priceProReseller'].some((k) => patch[k] !== undefined && doc[k] !== patch[k])) out.priceChanges++;
+    if (['price', 'priceReseller', 'priceProReseller', 'priceProAdmin'].some((k) => patch[k] !== undefined && doc[k] !== patch[k])) out.priceChanges++;
     batch.set(snap.ref, patch, { merge: true });
     out.updated++;
     if (++n >= 400) { await batch.commit(); batch = db().batch(); n = 0; }
