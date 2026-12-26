@@ -6,7 +6,7 @@ import crypto from 'node:crypto';
 import { db } from './firebase.js';
 
 const COL = 'productDownloads';
-export const MAX_VERSIONS = 20;
+export const MAX_VERSIONS = 5;
 
 const norm = (row) => String(row || '').trim().toLowerCase().replace(/\s+/g, ' ');
 export const dlKey = (row) => crypto.createHash('sha1').update(norm(row)).digest('hex').slice(0, 20);
