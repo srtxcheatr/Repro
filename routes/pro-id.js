@@ -19,7 +19,7 @@ router.get('/mine', asyncHandler(async (req, res) => {
   const me = await db().collection('users').doc(req.uid).get();
   const role = me.exists ? (me.data().role || 'user') : 'user';
   const q = await db().collection('users').where('ownerUid', '==', req.uid).limit(100).get();
-  const withUid = q.docs.filter((x) => x.data().role === 'pro_reseller').map((x) => {
+  const withUid = q.docs.filter((x) => ['pro_reseller','pro_admin'].includes(x.data().role)).map((x) => {
     const u = x.data();
     return { uid: x.id, username: u.loginName || '', name: u.profileName || '', balance: r2(u.balance || 0), keys: Number(u.totalKeysBought || 0), createdAt: u.createdAt || '' };
   }).sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
@@ -61,7 +61,7 @@ router.post('/buy', rateLimit({ windowMs: 10 * 60_000, max: 6, name: 'pro-id-buy
 router.post('/reset-password', rateLimit({ windowMs: 10 * 60_000, max: 10, name: 'pro-id-reset' }), asyncHandler(async (req, res) => {
   const uid = String(req.body?.uid || '');
   const t = uid ? await db().collection('users').doc(uid).get() : null;
-  if (!t || !t.exists || t.data().ownerUid !== req.uid || t.data().role !== 'pro_reseller') return res.status(404).json({ success: false, error: 'PRO ID not found.' });
+  if (!t || !t.exists || t.data().ownerUid !== req.uid || !['pro_reseller','pro_admin'].includes(t.data().role)) return res.status(404).json({ success: false, error: 'PRO ID not found.' });
   const c = await resetPassword(uid);
   if (!c) return res.status(404).json({ success: false, error: 'PRO ID not found.' });
   res.json({ success: true, ...c });

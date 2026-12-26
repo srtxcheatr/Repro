@@ -351,7 +351,7 @@ async function runCheckoutJob(jobId, uid, email, sku, buyerName, buyerWa, androi
       let profit = 0;
       if (parentRef && proBase > 0 && realPrice > proBase) {
         const pd = parentSnap && parentSnap.exists ? parentSnap.data() : null;
-        if (pd && pd.role === 'pro_reseller') {
+        if (pd && ['pro_reseller','pro_admin'].includes(pd.role)) {
           profit = r2(realPrice - proBase);
           const pAfter = r2(Number(pd.balance || 0) + profit);
           const subName = snap.data().profileName || snap.data().loginName || 'sub reseller';

@@ -1618,7 +1618,7 @@ router.get('/provider/config', asyncHandler(async (req, res) => {
 router.post('/provider/config', asyncHandler(async (req, res) => {
   const b = req.body || {};
   const pick = {};
-  for (const k of ['rate', 'userPct', 'resellerPct', 'proPct', 'intervalHours']) if (b[k] !== undefined && b[k] !== '') pick[k] = Number(b[k]);
+  for (const k of ['rate', 'userPct', 'resellerPct', 'proPct', 'proAdminPct', 'intervalHours']) if (b[k] !== undefined && b[k] !== '') pick[k] = Number(b[k]);
   if (b.enabled !== undefined) pick.enabled = !!b.enabled;
   res.json({ success: true, config: await savePriceCfg(pick) });
 }));

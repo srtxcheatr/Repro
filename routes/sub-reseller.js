@@ -46,7 +46,7 @@ router.post('/create', rateLimit({ windowMs: 10 * 60_000, max: 10, name: 'sub-cr
   const out = await db().runTransaction(async (tx) => {
     const s = await tx.get(proRef);
     const d = s.data() || {};
-    if (d.role !== 'pro_reseller') return { status: 403, error: 'Only PRO RESELLER can create sub resellers.' };
+    if (!['pro_reseller','pro_admin'].includes(d.role)) return { status: 403, error: 'Only PRO RESELLER can create sub resellers.' };
     const bal = Number(d.balance || 0);
     if (bal < SUB_CREATE_COST) return { status: 402, error: `Not enough balance. A Sub Reseller costs 💎 ${SUB_CREATE_COST}.`, balance: bal, required: SUB_CREATE_COST };
     const after = r2(bal - SUB_CREATE_COST);
@@ -108,7 +108,7 @@ router.post('/transfer', rateLimit({ windowMs: 10 * 60_000, max: 30, name: 'sub-
     const [f, t] = await Promise.all([tx.get(fromRef), tx.get(toRef)]);
     if (!f.exists || !t.exists) return { status: 404, error: 'Account not found.' };
     const fd = f.data(), td = t.data();
-    if (fd.role !== 'pro_reseller') return { status: 403, error: 'Only PRO RESELLER can transfer.' };
+    if (!['pro_reseller','pro_admin'].includes(fd.role)) return { status: 403, error: 'Only PRO RESELLER can transfer.' };
     if (td.role !== 'sub_reseller' || td.parentUid !== req.uid) return { status: 403, error: 'This is not one of your sub resellers.' };
     if (fd.ban || fd.banned) return { status: 403, error: 'Your account is restricted.' };
     const fb = Number(fd.balance || 0);

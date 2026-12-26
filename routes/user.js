@@ -155,7 +155,7 @@ router.get('/balance', asyncHandler(async (req, res) => {
     proReseller: proPublicState(data),
     managed: !!data.managed,                           // username/password (Pro login) account
     loginName: data.managed ? (data.loginName || '') : '',
-    depositFeePct: (data.role === 'pro_reseller' || data.role === 'sub_reseller') ? PRO_DEPOSIT_FEE_PCT : 0,   // a pro pays this % extra on every deposit
+    depositFeePct: (['pro_reseller','pro_admin'].includes(data.role) || data.role === 'sub_reseller') ? PRO_DEPOSIT_FEE_PCT : 0,   // a pro pays this % extra on every deposit
     totalKeysBought: Number(data.totalKeysBought || 0),
     totalSpent: Number(data.totalSpent || 0),
     // src by SRT X CHEATS. Copy right SRT X CHEATS
