@@ -1,11 +1,12 @@
+import { rateLimit } from '../src/security.js';
 import { activeBan } from '../src/ban.js';
 import express from 'express';
 import { asyncHandler } from '../src/asyncHandler.js';
 import { db, userCors } from '../src/firebase.js';
 import { getUserDoc } from '../src/userCache.js';
 
-const KEY_INDEX_TTL_MS = 10 * 60 * 1000;
-const KEY_INDEX_MIN_REBUILD_MS = 60 * 1000;
+const KEY_INDEX_TTL_MS = 6 * 60 * 60_000;
+const KEY_INDEX_MIN_REBUILD_MS = 30 * 60_000;
 let keyIndex = null;       // Map(apikey -> uid)
 let keyIndexAt = 0;
 let keyIndexLoading = null;
@@ -42,6 +43,7 @@ async function findUidByApiKey(apikey) {
 
 const router = express.Router();
 router.use(userCors);
+router.use(rateLimit({ windowMs: 60_000, max: 20, name: 'keys-lookup' }));
 
 // GET /api/keys?apikey=srtx_xxxxx
 //

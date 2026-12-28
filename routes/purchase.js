@@ -1,3 +1,4 @@
+import { rateLimit } from '../src/security.js';
 // src by SRT X CHEATS. Copy right SRT X CHEATS
 import { r2 } from '../src/pricing.js';
 import express from 'express';
@@ -21,6 +22,7 @@ const router = express.Router();
 router.use(userCors);
 // src by SRT X CHEATS. Copy right SRT X CHEATS
 router.use(requireFirebaseUid);
+router.use(rateLimit({ windowMs: 60_000, max: 30, name: 'purchase-user', keyFn: (req) => req.uid }));
 
 // Every purchase alert goes to the purchase-logs bot (TELEGRAM_PURCHASE_BOT_TOKEN / _CHAT_ID);
 // it falls back to the general bot until those are set.

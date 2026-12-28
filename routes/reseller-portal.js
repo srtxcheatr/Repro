@@ -1,3 +1,4 @@
+import { takeKeySlot, limitText } from '../src/keyLimits.js';
 // src by SRT X CHEATS. Copy right SRT X CHEATS
 import { isResellerTier } from '../src/proTier.js';
 import express from 'express';
@@ -79,6 +80,7 @@ router.post('/credentials', rateLimit({ windowMs: 60_000, max: 6, name: 'api-cre
     return res.status(503).json({ success: false, code: 'API_OFFLINE', error: 'The reseller API is temporarily offline.' });
   }
 
+  if (!(await takeKeySlot(req.uid, 'api'))) return res.status(429).json({ success: false, code: 'KEY_LIMIT', error: limitText('api') });
   const creds = generateCredentials();
   const clientRef = db().collection('apiClients').doc(req.uid);
   // src by SRT X CHEATS. Copy right SRT X CHEATS
@@ -180,9 +182,10 @@ router.get('/pi/overview', loadUser, asyncHandler(async (req, res) => {
   });
 }));
 
-router.post('/pi/credentials', rateLimit({ windowMs: 60_000, max: 6, name: 'pi-credentials' }), loadUser, asyncHandler(async (req, res) => {
+router.post('/pi/credentials', rateLimit({ windowMs: 60_000, max: 6, name: 'pi-credentials' }), requireReseller, asyncHandler(async (req, res) => {
   const settings = await getApiSettings();
   if (!settings.enabled) return res.status(503).json({ success: false, code: 'API_OFFLINE', error: 'The API is temporarily offline.' });
+  if (!(await takeKeySlot(req.uid, 'pi'))) return res.status(429).json({ success: false, code: 'KEY_LIMIT', error: limitText('pi') });
   const creds = generatePiCredentials();
   const ref = db().collection('piClients').doc(req.uid);
   let regenerated = false; let blocked = false;

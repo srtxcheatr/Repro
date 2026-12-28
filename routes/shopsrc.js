@@ -1,3 +1,4 @@
+import { readCache, dropOnWrite } from '../src/readCache.js';
 // src by SRT X CHEATS. Copy right SRT X CHEATS
 // "Shop project" product: buyer pays from store balance, gets the source code (protected download),
 // then fills the registration form that is sent to the owner on Telegram.
@@ -25,6 +26,8 @@ import {
 const router = express.Router();
 router.use(userCors);
 router.use(requireFirebaseUid);
+router.use(rateLimit({ windowMs: 60_000, max: 60, name: 'per-user', keyFn: (req) => req.uid }));
+router.use(dropOnWrite);
 
 const fail = (status, message, extra = {}) => Object.assign(new Error(message), { status, extra });
 const send = (res, e) => res.status(e.status || 500).json({ success: false, error: e.message, ...(e.extra || {}) });
@@ -115,7 +118,7 @@ router.post('/buy', asyncHandler(async (req, res) => {
 }));
 
 // The buyer's own shop-project orders (used by the history page to link to the tracker).
-router.get('/my-orders', asyncHandler(async (req, res) => {
+router.get('/my-orders', readCache(3 * 60_000), asyncHandler(async (req, res) => {
   const snap = await db().collection('shopOrders').where('uid', '==', req.uid).get();
   const orders = snap.docs.map((d) => ({ id: d.id, ...d.data() }))
     .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)).slice(0, 20)

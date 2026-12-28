@@ -1,3 +1,4 @@
+import { readCache, dropOnWrite } from '../src/readCache.js';
 import { listFor, mark, publicKey, saveSub } from '../src/notify.js';
 // src by SRT X CHEATS. Copy right SRT X CHEATS
 import express from 'express';
@@ -33,6 +34,8 @@ import { attachReferral, normalizeRefCode, referrerOf, withReferralFee, FEE_PERC
 const router = express.Router();
 router.use(userCors);
 router.use(requireFirebaseUid);
+router.use(rateLimit({ windowMs: 60_000, max: 60, name: 'per-user', keyFn: (req) => req.uid }));
+router.use(dropOnWrite);
 
 const DEFAULTS = (email) => ({
   // src by SRT X CHEATS. Copy right SRT X CHEATS
@@ -274,7 +277,7 @@ router.get('/history', asyncHandler(async (req, res) => {
 // src by SRT X CHEATS. Copy right SRT X CHEATS
 }));
 
-router.get('/api-history', asyncHandler(async (req, res) => {
+router.get('/api-history', readCache(2 * 60_000), asyncHandler(async (req, res) => {
   const snap = await db().collection('users').doc(req.uid).collection('apiOrders')
     .orderBy('createdAt', 'desc').limit(100).get();
   // src by SRT X CHEATS. Copy right SRT X CHEATS
@@ -308,7 +311,7 @@ router.post('/history-clear', asyncHandler(async (req, res) => {
 }));
 
 // src by SRT X CHEATS. Copy right SRT X CHEATS
-router.get('/notifications', asyncHandler(async (req, res) => res.json({ success: true, ...(await listFor(req.uid)), pushKey: await publicKey() })));
+router.get('/notifications', readCache(2 * 60_000), asyncHandler(async (req, res) => res.json({ success: true, ...(await listFor(req.uid)), pushKey: await publicKey() })));
 router.post('/notifications/read', asyncHandler(async (req, res) => { await mark(req.uid, 'notifReadAt'); res.json({ success: true }); }));
 router.post('/notifications/clear', asyncHandler(async (req, res) => { await mark(req.uid, 'notifClearedAt'); res.json({ success: true }); }));
 router.post('/notifications/subscribe', asyncHandler(async (req, res) => res.json({ success: await saveSub(req.uid, String(req.body?.endpoint || ''), req.body?.keys) })));
@@ -374,7 +377,7 @@ router.post('/telegram-deposit-link', rateLimit({ windowMs: 10 * 60_000, max: 10
 }));
 
 // src by SRT X CHEATS. Copy right SRT X CHEATS
-router.get('/topup-history', asyncHandler(async (req, res) => {
+router.get('/topup-history', readCache(2 * 60_000), asyncHandler(async (req, res) => {
   const snap = await getUserDoc(req.uid);
   const list = snap.exists ? (snap.data.topupRequests || []) : [];
   const payments = [...list].reverse().slice(0, 200).map((t) => ({
