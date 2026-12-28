@@ -406,7 +406,7 @@ router.post('/', asyncHandler(async (req, res) => {
   }
 
   if (action === 'balance') {
-    return res.json({ status: 'success', success: true, balance: round2(Number(auth.user.balance || 0)), currency: 'NRP' });
+    return res.json({ status: 'success', success: true, balance: round2(Number(auth.user.balance || 0)), currency: 'NRP', account_type: auth.user.role || 'reseller' });
   }
 
   // src by SRT X CHEATS. Copy right SRT X CHEATS
