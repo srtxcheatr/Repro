@@ -1,3 +1,5 @@
+import { getIps, setIpBlocked, flushIps } from '../src/apiIp.js';
+import { getProviders, dailyCap, usedToday } from '../src/keyReset.js';
 import { takeKeySlot, limitText } from '../src/keyLimits.js';
 // src by SRT X CHEATS. Copy right SRT X CHEATS
 import { isResellerTier } from '../src/proTier.js';
@@ -163,58 +165,17 @@ const loadUser = asyncHandler(async (req, res, next) => {
   next();
 });
 
-router.get('/pi/overview', loadUser, asyncHandler(async (req, res) => {
-  const [settings, snap, products] = await Promise.all([
-    getApiSettings(),
-    db().collection('piClients').doc(req.uid).get(),
-    listPiProducts(req.userData.role || 'user'),
-  ]);
-  const c = snap.exists ? snap.data() : null;
-  res.json({
-    success: true,
-    api: { enabled: settings.enabled, path: PI_API_PATH, markupPercent: PI_MARKUP_PERCENT },
-    role: req.userData.role || 'user',
-    credentials: c
-      ? { exists: true, prefix: c.prefix, createdAt: c.createdAt, lastUsedAt: c.lastUsedAt || null, disabled: !!c.disabled,
-          revealable: !!(c.piKeyEnc && canRevealKeys()) }
-      : { exists: false },
-    products,
-  });
+router.get('/panel', requireReseller, asyncHandler(async (req, res) => {
+  const u = (await db().collection('users').doc(req.uid).get()).data() || {};
+  const cap = dailyCap(u.role || 'reseller');
+  const [providers, used, ips] = await Promise.all([getProviders().catch(() => []), usedToday(req.uid), flushIps().then(() => getIps(req.uid))]);
+  res.json({ success: true, providers, limit: cap, used, left: Math.max(0, cap - used), ips });
 }));
-
-router.post('/pi/credentials', rateLimit({ windowMs: 60_000, max: 6, name: 'pi-credentials' }), requireReseller, asyncHandler(async (req, res) => {
-  const settings = await getApiSettings();
-  if (!settings.enabled) return res.status(503).json({ success: false, code: 'API_OFFLINE', error: 'The API is temporarily offline.' });
-  if (!(await takeKeySlot(req.uid, 'pi'))) return res.status(429).json({ success: false, code: 'KEY_LIMIT', error: limitText('pi') });
-  const creds = generatePiCredentials();
-  const ref = db().collection('piClients').doc(req.uid);
-  let regenerated = false; let blocked = false;
-  await db().runTransaction(async (tx) => {
-    blocked = false;
-    const snap = await tx.get(ref);
-    const old = snap.exists ? snap.data() : null;
-    if (old?.disabled) { blocked = true; return; }
-    regenerated = !!old;
-    tx.set(ref, {
-      uid: req.uid, email: req.userData.email || req.email || '',
-      piKeyHash: creds.piKeyHash, prefix: creds.prefix, piKeyEnc: encryptSecret(creds.piKey),
-      createdAt: old?.createdAt || Date.now(), regeneratedAt: old ? Date.now() : null,
-      lastUsedAt: null, disabled: false,
-    });
-  });
-  if (blocked) return res.status(403).json({ success: false, code: 'API_DISABLED', error: 'pi_key access for this account has been disabled. Please contact support.' });
-  telegramNotify(`🔑 <b>PI KEY ${regenerated ? 'REGENERATED' : 'CREATED'}</b>\n✉️ ${esc(req.userData.email || req.email || '—')}\n🆔 <code>${esc(req.uid)}</code>`, 'reseller');
-  res.json({ success: true, regenerated, piKey: creds.piKey, prefix: creds.prefix, revealable: canRevealKeys() });
-}));
-
-router.get('/pi/credentials/reveal', rateLimit({ windowMs: 60_000, max: 20, name: 'pi-reveal' }), asyncHandler(async (req, res) => {
-  const snap = await db().collection('piClients').doc(req.uid).get();
-  if (!snap.exists) return res.status(404).json({ success: false, code: 'NO_CREDENTIALS', error: 'Generate your pi_key first.' });
-  const c = snap.data();
-  if (c.disabled) return res.status(403).json({ success: false, code: 'API_DISABLED', error: 'pi_key access for this account has been disabled. Please contact support.' });
-  const piKey = decryptSecret(c.piKeyEnc);
-  if (!piKey) return res.status(409).json({ success: false, code: 'NOT_REVEALABLE', error: 'Your key can no longer be displayed. Tap Re-generate to get a new one.' });
-  res.json({ success: true, piKey });
+router.post('/ip', rateLimit({ windowMs: 60_000, max: 30, name: 'api-ip' }), requireReseller, asyncHandler(async (req, res) => {
+  const ip = String(req.body?.ip || '');
+  if (!/^[0-9a-fA-F.:]{3,45}$/.test(ip)) return res.status(400).json({ success: false, error: 'Invalid IP.' });
+  await setIpBlocked(req.uid, ip, req.body?.blocked === true);
+  res.json({ success: true });
 }));
 
 export default router;

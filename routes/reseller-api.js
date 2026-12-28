@@ -1,3 +1,4 @@
+import { getIps, countCall } from '../src/apiIp.js';
 import { callReset, getProviders, dailyCap, reserve, refund, usedToday, maskKey } from '../src/keyReset.js';
 import { logSale } from '../src/autoPrice.js';
 import { findCustomProductFresh } from '../src/srt_storage_product.js';
@@ -352,7 +353,7 @@ router.post('/', asyncHandler(async (req, res) => {
 
   // src by SRT X CHEATS. Copy right SRT X CHEATS
   const body = req.body && typeof req.body === 'object' ? req.body : {};
-  const apiKey = String(body.api_key ?? req.headers['x-api-key'] ?? '').trim();
+  const apiKey = String(body.api_key ?? '').trim();
   const masterKey = String(req.headers['x-master-key'] ?? '').trim();
 
   const auth = await authenticateClient(apiKey, masterKey);
@@ -360,12 +361,19 @@ router.post('/', asyncHandler(async (req, res) => {
   if (!auth.ok) return send(fail(auth.status, auth.code, auth.error));
   if (activeBan(auth.user)) return send(fail(403, 'BANNED', 'Your account has been banned by admin.'));
   touchLastUsed(auth.clientRef, auth.uid);
+  const ip = String(req.ip || '').replace(/^::ffff:/, '');
+  const ips = await getIps(auth.uid);
+  if (ips[ip]?.blocked) { countCall(auth.uid, ip, false); return res.status(403).json({ status: 'error', success: false, msg: 'error 403 ip access blocked.' }); }
+  if (ips[ip] || Object.keys(ips).length < 100) {
+    const json = res.json.bind(res);
+    res.json = (b) => { countCall(auth.uid, ip, res.statusCode < 400 && b?.status !== 'error' && b?.success !== false); return json(b); };
+  }
 
   const action = String(body.action ?? '').trim().toLowerCase();
 // src by SRT X CHEATS. Copy right SRT X CHEATS
 
   // Panel-compatible style (api_key sent as form data): { status: 'success' | 'error' }
-  const panel = body.api_key !== undefined;
+  const panel = true;
   const ok = (data) => res.json({ status: 'success', success: true, ...data });
   const bad = (msg, extra = {}) => res.status(200).json({ status: 'error', success: false, msg, ...extra });
   const role = auth.user.role || 'reseller';
