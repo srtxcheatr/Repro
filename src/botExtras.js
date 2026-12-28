@@ -13,11 +13,8 @@ const base = () => String(process.env.PUBLIC_BACKEND_URL || process.env.RENDER_E
 const rowsOf = (d) => [...new Set(ownedKeys(d).map((k) => k.row || k.name).filter(Boolean))].slice(0, 30);
 
 function example(kind, c) {
-  const url = `${base()}/api/${kind === 'pi' ? 'pi' : 'reseller'}/v1`;
-  const code = kind === 'pi'
-    ? `const r = await fetch("${url}", {\n  method: "POST",\n  headers: { "Content-Type": "application/json", "x-pi-key": "${c.key}" },\n  body: JSON.stringify({ action: "products" })\n});\nconsole.log(await r.json());`
-    : `const r = await fetch("${url}", {\n  method: "POST",\n  headers: { "Content-Type": "application/json", "x-api-key": "${c.key}", "x-master-key": "${c.master}" },\n  body: JSON.stringify({ action: "balance" })\n});\nconsole.log(await r.json());\n// list:  { action: "products" }\n// buy:   { action: "buy", product_id: "ID_FROM_LIST", quantity: 1 }`;
-  return `<b>Example (Node.js)</b>\n<pre>${esc(code)}</pre>`;
+  const code = `curl -X POST "${base()}/api/reseller/v1" \\\n  -H "x-master-key: ${c.master}" \\\n  -d "api_key=${c.key}" -d "action=balance"`;
+  return `<b>Example</b>\n<pre>${esc(code)}</pre>`;
 }
 
 async function keys(uid, d, kind, make) {
@@ -90,6 +87,7 @@ export async function extra(ctx, action) {
     return show(v.length ? `📥 <b>${esc(row)}</b>\n\n${v.map((x) => `<b>${esc(x.title)}</b>\n${esc(x.description)}`).join('\n\n')}` : 'No download file has been added for this product yet.', [...v.map((x, i) => [{ text: `⬇️ ${x.title || 'Download ' + (i + 1)}`, url: x.url }]), BACK]);
   }
   const make = action.startsWith('mk:'); const kind = make ? action.slice(3) : action;
+  if (kind === 'pi') return show('Pi key has been removed. Use /api instead.', [BACK]);
   if (!isResellerTier(role)) return show('🔌 API and Pi key are for Reseller and Pro accounts.', [BACK]);
   if (!(await getApiSettings()).enabled) return show('The API is temporarily offline.', [BACK]);
   const c = await keys(uid, d, kind, make);

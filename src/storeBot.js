@@ -63,7 +63,7 @@ export async function registerStoreWebhook() {
     { command: 'start', description: 'Start / connect your account' }, { command: 'menu', description: 'Main menu' }, { command: 'shop', description: 'Buy a product' },
     { command: 'balance', description: 'My balance' }, { command: 'deposit', description: 'Add balance' }, { command: 'history', description: 'My purchases' },
     { command: 'resetkey', description: 'Reset a key' }, { command: 'name', description: 'Change name' }, { command: 'account', description: 'Account details' },
-    { command: 'api', description: 'API key and code' }, { command: 'pikey', description: 'Pi key and code' }, { command: 'download', description: 'Download links' }, { command: 'cancel', description: 'Cancel what I am doing' },
+    { command: 'api', description: 'API key and code' }, { command: 'download', description: 'Download links' }, { command: 'cancel', description: 'Cancel what I am doing' },
   ] });
   return r?.ok ? { ok: true } : { ok: false, error: r?.description || 'Telegram refused the webhook' };
 }
@@ -209,7 +209,7 @@ const shortHash = (s) => crypto.createHash('sha1').update(String(s)).digest('hex
 const trunc = (s, n) => { s = String(s || ''); return s.length > n ? s.slice(0, n - 1) + '…' : s; };
 const dateNp = (iso) => { try { return new Date(iso).toLocaleString('en-GB', { timeZone: 'Asia/Kathmandu', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }); } catch (_) { return ''; } };
 
-const MENU_KB = [[{ text: '🗝️ Reset key', callback_data: 'x:reset' }], [{ text: '👤 Account', callback_data: 'x:acc' }, { text: '📥 Downloads', callback_data: 'x:dl' }], [{ text: '🔌 API', callback_data: 'x:api' }, { text: '🔑 Pi key', callback_data: 'x:pi' }], [{ text: '🛒 Shop', callback_data: 'shop' }, { text: '⚙️ Settings', callback_data: 'set' }], [{ text: '📜 History', callback_data: 'his' }, { text: '💰 Add balance', callback_data: 'dep' }]];
+const MENU_KB = [[{ text: '🗝️ Reset key', callback_data: 'x:reset' }], [{ text: '👤 Account', callback_data: 'x:acc' }, { text: '📥 Downloads', callback_data: 'x:dl' }], [{ text: '🔌 API', callback_data: 'x:api' }], [{ text: '🛒 Shop', callback_data: 'shop' }, { text: '⚙️ Settings', callback_data: 'set' }], [{ text: '📜 History', callback_data: 'his' }, { text: '💰 Add balance', callback_data: 'dep' }]];
 
 async function profileCard(uid, d) {
   const rate = await getNrpPerUsd();
