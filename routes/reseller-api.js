@@ -1,3 +1,4 @@
+import { callReset, getProviders, dailyCap, reserve, refund, usedToday, maskKey } from '../src/keyReset.js';
 import { logSale } from '../src/autoPrice.js';
 import { findCustomProductFresh } from '../src/srt_storage_product.js';
 // src by SRT X CHEATS. Copy right SRT X CHEATS
@@ -363,8 +364,49 @@ router.post('/', asyncHandler(async (req, res) => {
   const action = String(body.action ?? '').trim().toLowerCase();
 // src by SRT X CHEATS. Copy right SRT X CHEATS
 
+  // Panel-compatible style (api_key sent as form data): { status: 'success' | 'error' }
+  const panel = body.api_key !== undefined;
+  const ok = (data) => res.json({ status: 'success', success: true, ...data });
+  const bad = (msg, extra = {}) => res.status(200).json({ status: 'error', success: false, msg, ...extra });
+  const role = auth.user.role || 'reseller';
+  const grouped = async (r) => {
+    const map = new Map();
+    for (const p of await listApiProducts(r)) {
+      if (!map.has(p.pid)) map.set(p.pid, { product_id: p.pid, pid: p.pid, name: p.row, maintenance: p.status !== 'active' && p.status !== 'safe', durations: [] });
+      map.get(p.pid).durations.push({ duration: p.label, price: p.price, currency: 'NRP', stock: p.stock });
+    }
+    return map;
+  };
+
+  if (panel && ['products', 'catalog', 'catalogue'].includes(action)) {
+    return ok({ balance: round2(Number(auth.user.balance || 0)), currency: 'NRP', account_type: role, products: [...(await grouped(role)).values()] });
+  }
+  if (action === 'price_list') {   // only price levels up to your own are returned
+    const mine = await grouped(role);
+    const list = async (r) => new Map((await listApiProducts(r)).map((p) => [`${p.pid}|${p.label}`, p.price]));
+    const [user, reseller] = await Promise.all([list('user'), list('reseller')]);
+    for (const p of mine.values()) p.durations = p.durations.map((d) => ({ duration: d.duration, price_user: user.get(`${p.pid}|${d.duration}`), price_reseller: reseller.get(`${p.pid}|${d.duration}`), ...(role === 'reseller' ? {} : { price_pro: d.price }), currency: 'NRP' }));
+    return ok({ currency: 'NRP', products: [...mine.values()] });
+  }
+  if (['reset_key', 'check_key', 'reset_providers', 'reset_status'].includes(action)) {
+    const cap = dailyCap(role);
+    const limits = async () => { const used = await usedToday(auth.uid); return { daily_limit: cap, used_today: used, left_today: Math.max(0, cap - used) }; };
+    if (action === 'reset_status') return ok(await limits());
+    if (action === 'reset_providers') return ok({ providers: await getProviders() });
+    const key = String(body.key ?? '').trim(); const providerId = Number(body.provider_id);
+    if (!key || key.length > 120 || !Number.isInteger(providerId) || providerId < 1) return bad('provider_id and key are required.');
+    if (action === 'reset_key' && !(await reserve(auth.uid, cap))) return bad('Daily reset limit reached.', await limits());
+    let r = null;
+    try { r = await callReset({ action, provider_id: String(providerId), key }); } catch (_) { /* supplier did not answer */ }
+    const good = r?.status === 'success';
+    if (action === 'check_key') return good ? ok({ hack: r.hack, details: r.details, panel_info: r.panel_info }) : bad(String(r?.msg || 'Check failed.'));
+    if (!good) await refund(auth.uid);
+    db().collection('keyResetLogs').add({ uid: auth.uid, email: auth.user.email || '', role, key: maskKey(key), providerId, ok: good, msg: String(r?.msg || ''), at: Date.now() }).catch(() => {});
+    return good ? ok({ msg: r.msg || 'Device reset successfully', key, provider_id: providerId, ...(await limits()) }) : bad(String(r?.msg || 'Reset service did not answer.'), await limits());
+  }
+
   if (action === 'balance') {
-    return res.json({ success: true, balance: round2(Number(auth.user.balance || 0)), currency: 'NRP' });
+    return res.json({ status: 'success', success: true, balance: round2(Number(auth.user.balance || 0)), currency: 'NRP' });
   }
 
   // src by SRT X CHEATS. Copy right SRT X CHEATS
@@ -378,10 +420,13 @@ router.post('/', asyncHandler(async (req, res) => {
     return res.json({ success: true, currency: 'NRP', products });
   }
 
-  if (action === 'buy') return send(await processBuy(auth, body));
+  if (action === 'buy') {
+    const r = await processBuy(auth, body);
+    return send({ ...r, body: { status: r.body?.success ? 'success' : 'error', msg: r.body?.error, ...r.body } });
+  }
 
   // src by SRT X CHEATS. Copy right SRT X CHEATS
-  return send(fail(400, 'INVALID_ACTION', 'action must be one of: buy, balance, products.'));
+  return send(fail(400, 'INVALID_ACTION', 'action must be one of: buy, balance, products, price_list, reset_key, check_key, reset_providers, reset_status.'));
 }));
 
 router.all('/', (req, res) => {
