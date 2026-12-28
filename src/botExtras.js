@@ -1,3 +1,4 @@
+import { takeKeySlot, limitText } from './keyLimits.js';
 // Everything the store bot does inside the chat: account, name, key reset, API, Pi key, downloads.
 import { db } from './firebase.js';
 import { callReset, getProviders, dailyCap, reserve, refund, ownedKeys, maskKey } from './keyReset.js';
@@ -22,6 +23,8 @@ function example(kind, c) {
 async function keys(uid, d, kind, make) {
   const ref = db().collection(kind === 'pi' ? 'piClients' : 'apiClients').doc(uid);
   if (make) {
+    if ((await ref.get()).data()?.disabled) return { disabled: true };
+    if (!(await takeKeySlot(uid, kind))) return { limited: true };
     const n = kind === 'pi' ? generatePiCredentials() : generateCredentials();
     const fields = kind === 'pi' ? { piKeyHash: n.piKeyHash, piKeyEnc: encryptSecret(n.piKey) }
       : { apiKeyHash: n.apiKeyHash, masterKeyHash: n.masterKeyHash, apiKeyEnc: encryptSecret(n.apiKey), masterKeyEnc: encryptSecret(n.masterKey) };
@@ -37,6 +40,7 @@ async function keys(uid, d, kind, make) {
   }
   const c = (await ref.get()).data();
   if (!c) return null;
+  if (c.limited) return show(limitText(kind), [BACK]);
   if (c.disabled) return { disabled: true };
   try { return { key: decryptSecret(kind === 'pi' ? c.piKeyEnc : c.apiKeyEnc), master: kind === 'pi' ? '' : decryptSecret(c.masterKeyEnc) }; }
   catch { return { hidden: true }; }
@@ -86,7 +90,7 @@ export async function extra(ctx, action) {
     return show(v.length ? `📥 <b>${esc(row)}</b>\n\n${v.map((x) => `<b>${esc(x.title)}</b>\n${esc(x.description)}`).join('\n\n')}` : 'No download file has been added for this product yet.', [...v.map((x, i) => [{ text: `⬇️ ${x.title || 'Download ' + (i + 1)}`, url: x.url }]), BACK]);
   }
   const make = action.startsWith('mk:'); const kind = make ? action.slice(3) : action;
-  if (kind === 'api' && !isResellerTier(role)) return show('🔌 API is for Reseller, Pro and Pro Admin accounts.', [BACK]);
+  if (!isResellerTier(role)) return show('🔌 API and Pi key are for Reseller and Pro accounts.', [BACK]);
   if (!(await getApiSettings()).enabled) return show('The API is temporarily offline.', [BACK]);
   const c = await keys(uid, d, kind, make);
   const title = kind === 'pi' ? '🔑 <b>Pi key</b>' : '🔌 <b>API</b>';

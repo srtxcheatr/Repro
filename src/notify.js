@@ -68,20 +68,37 @@ async function push(uid, payload) {
 
 export async function sendNotification({ title, message, type, uid = '' }) {
   await db().collection('notifications').add({ title, message, type, uid, at: Date.now() });
+  cache.delete(uid ? 'n:' + uid : 'all');
   // returns how many phones were reached (the admin panel shows it)
   return push(uid, { title: String(title).slice(0, 80), body: String(message).slice(0, 1000), url: '/dashboard.php#notifications' })
     .catch((e) => { console.error('[push]', e.message); return { devices: 0, withText: 0, noKeys: 0, sent: 0, failed: 0 }; });
 }
 
+// Cached to save Firestore reads: every page load used to re-read every announcement.
+const cache = new Map();
+async function cached(key, ms, read) {
+  const hit = cache.get(key);
+  if (hit && Date.now() - hit.at < ms) return hit.value;
+  try {
+    const value = await read();
+    if (cache.size > 5000) cache.clear();
+    cache.set(key, { at: Date.now(), value });
+    return value;
+  } catch (e) { if (hit) return hit.value; throw e; }   // quota hit: show the older copy
+}
 export async function listFor(uid) {
   const col = db().collection('notifications');
-  const [a, b, u] = await Promise.all([col.where('uid', '==', '').get(), col.where('uid', '==', uid).get(), db().collection('users').doc(uid).get()]);
-  const { notifClearedAt = 0, notifReadAt = 0 } = u.data() || {};
-  const items = [...a.docs, ...b.docs].map((d) => d.data()).filter((n) => n.at > notifClearedAt)
-    .sort((x, y) => y.at - x.at).slice(0, 50);
+  const rows = async (id) => (await col.where('uid', '==', id).get()).docs.map((d) => d.data());
+  const [a, b, seen] = await Promise.all([cached('all', 10 * 60_000, () => rows('')), cached('n:' + uid, 5 * 60_000, () => rows(uid)),
+    cached('u:' + uid, 5 * 60_000, async () => (await db().collection('users').doc(uid).get()).data() || {})]);
+  const { notifClearedAt = 0, notifReadAt = 0 } = seen;
+  const items = [...a, ...b].filter((n) => n.at > notifClearedAt).sort((x, y) => y.at - x.at).slice(0, 50);
   return { items, unread: items.filter((n) => n.at > notifReadAt).length };
 }
-export const mark = (uid, field) => db().collection('users').doc(uid).set({ [field]: Date.now() }, { merge: true });
+export const mark = async (uid, field) => {
+  await db().collection('users').doc(uid).set({ [field]: Date.now() }, { merge: true });
+  cache.delete('u:' + uid);
+};
 
 // The service worker calls this when a push arrives WITHOUT text (an old subscription that has no encryption keys saved):
 // it sends its own push endpoint and gets back the newest notice for that device, so the phone still shows the real title + message.
