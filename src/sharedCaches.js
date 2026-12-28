@@ -21,6 +21,7 @@ export const leaderboardCache = cachedLoader(async () => {
       totalKeysBought: Number(d.totalKeysBought || 0),
       totalSpent: Number(d.totalSpent || 0),
       badge: '',
+      proAdmin: d.role === 'pro_admin',
       // src by SRT X CHEATS. Copy right SRT X CHEATS
       cosmetics: NO_COSMETICS,
     };

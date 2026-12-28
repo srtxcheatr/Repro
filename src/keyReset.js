@@ -85,8 +85,8 @@ export const learnedFor = (map, row) => { const v = Number(map[`m_${rowHash(row)
 // ---- daily limit per account (protects the supplier's shared daily limit) ----
 export const dailyCap = (role) => {
   const n = (k, d) => (Number(process.env[k]) > 0 ? Number(process.env[k]) : d);
-  if (['pro_reseller','pro_admin'].includes(role)) return n('KEY_RESET_DAILY_PRO', 30);
-  if (role === 'reseller' || role === 'sub_reseller') return n('KEY_RESET_DAILY_RESELLER', 10);
+  if (['pro_reseller','pro_admin'].includes(role)) return n('KEY_RESET_DAILY_PRO', 50);
+  if (role === 'reseller' || role === 'sub_reseller') return n('KEY_RESET_DAILY_RESELLER', 40);
   return n('KEY_RESET_DAILY_USER', 3);
 };
 export const dayKey = (now = Date.now()) => new Date(now + 5.75 * 3600_000).toISOString().slice(0, 10);   // Nepal day
