@@ -61,7 +61,7 @@ export async function createManagedAccount({ kind, username, password, name, bal
     email: '', role: kind === 'sub' ? 'sub_reseller' : 'pro_reseller',
     profileName: String(name || '').trim().slice(0, 60) || login, profilePhone: '', tiktokName: '', tiktokUser: '', panelLink: '', avatarUrl: '',
     requestStatus: 'Active', adminMessage: 'Welcome! Pay via eSewa or Balance to get your key 🔑',
-    balance: Number(balance) || 0, purchaseHistory: [], totalKeysBought: 0, totalSpent: 0, createdAt: now,
+    balance: Number(balance) || 0, adminLog: Number(balance) > 0 ? [{ delta: Number(balance), note: 'Opening balance (account created)', resultingBalance: Number(balance), at: now }] : [], purchaseHistory: [], totalKeysBought: 0, totalSpent: 0, createdAt: now,
     managed: true, loginName: login, createdVia: createdBy || 'admin',
   };
   if (kind === 'sub') { doc.parentUid = parentUid; doc.profitPercent = profitPercent ?? 10; doc.profitGenerated = 0; }

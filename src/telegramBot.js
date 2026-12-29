@@ -20,7 +20,7 @@ const TTL = 5 * 60_000;
 const sessions = new Map();
 const pending = new Map();
 // balances are stored in NRP; the $ value is shown next to it (rate: admin panel -> currency, 1$ = X NRP)
-const nrp = (n) => `${Number(n || 0).toLocaleString('en-US')} NRP (${fmtUsd(n)})`;
+const nrp = (n) => `${Number(n || 0).toLocaleString('en-US')} NRP`;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const MAX_LIST_MESSAGES = 40;
 
@@ -325,9 +325,9 @@ async function identify(chat, key, idf) {
 }
 
 async function amountStep(chat, key, st, text) {
-  const amount = Number(text.replace(/[, ]/g, '').replace(/^nrp/i, ''));
-  if (!Number.isInteger(amount) || amount <= 0 || amount > MAX_BOT_LOAD) {
-    return void (await say(chat, `Send a whole number between 1 and ${MAX_BOT_LOAD}, or /cancel.`));
+  const amount = Math.round(Number(text.replace(/[, ]/g, '').replace(/^nrp/i, '')) * 100) / 100;
+  if (!(amount > 0) || amount > MAX_BOT_LOAD) {
+    return void (await say(chat, `Send an amount from 0.01 to ${MAX_BOT_LOAD}, or /cancel.`));
   }
   sessions.delete(key);
   const tok = newReqId();
