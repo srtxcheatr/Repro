@@ -497,7 +497,7 @@ router.post('/redeem', asyncHandler(async (req, res) => {
     const newBalance = currentBalance + amount;
 
     // src by SRT X CHEATS. Copy right SRT X CHEATS
-    tx.set(userRef, { balance: newBalance }, { merge: true });
+    tx.set(userRef, { balance: newBalance, adminLog: [...(userSnap.data()?.adminLog || []), { delta: amount, note: `Redeem code ${codeRef.id}`, resultingBalance: newBalance, at: Date.now() }] }, { merge: true });
     tx.set(codeRef, {
       usedCount: admin.firestore.FieldValue.increment(1),
       redeemedBy: admin.firestore.FieldValue.arrayUnion(req.uid),

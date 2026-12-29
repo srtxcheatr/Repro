@@ -80,8 +80,10 @@ router.get('/lookup', asyncHandler(async (req, res) => {
     // src by SRT X CHEATS. Copy right SRT X CHEATS
     balance: Number(data.balance || 0),
     email: data.email || '',
-    adminLog: [...(data.adminLog || [])].reverse().slice(0, 50),
-    purchases: [...(data.purchaseHistory || [])].reverse().slice(0, 50),
+    adminLog: [...(data.adminLog || [])].reverse().slice(0, 500),
+    purchases: [...(data.purchaseHistory || [])].reverse().slice(0, 500),
+    totalSpent: Number(data.totalSpent || 0),
+    orderCount: (data.purchaseHistory || []).length,
     topupRequests: [...(data.topupRequests || [])].reverse().slice(0, 50),
     // src by SRT X CHEATS. Copy right SRT X CHEATS
     fakePaymentStrikes: Number(data.fakePayment?.count || 0),
