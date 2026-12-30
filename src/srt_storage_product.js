@@ -31,8 +31,10 @@ export function catalogFind(sku, role = 'user', opts = {}) {
 const to2 = (v) => (v == null || v === '' || !Number.isFinite(Number(v)) ? v : Math.round(Number(v) * 100) / 100);
 export function tierPrice(p, role, opts = {}) {
   const pro = Number(p.priceProReseller);
-  // PRO ADMIN = the provider's pro price in NRP, with no profit or tax added.
+  // PRO ADMIN = the provider's pro price in NRP, with no profit or tax added (TM products: cost + proAdminPct %, see above).
   if (role === 'pro_admin') {
+    // second supplier (TM): my cost + the admin's "Pro admin %" (0 = exactly my cost)
+    if (p.provider === 'tm' && Number(p.priceProAdmin) > 0) return to2(Number(p.priceProAdmin));
     const inr = Number(p.providerProInr);
     const cost = !p.apiPriced && Number(p.proBaseNrp) > 0 ? Number(p.proBaseNrp) : inr * (Number(process.env.INR_TO_NPR) || 1.6);
     if (cost > 0) return to2(cost);

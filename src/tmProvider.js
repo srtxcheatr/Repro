@@ -6,7 +6,7 @@ const URL_ = /^https:\/\//i.test(envUrl) ? envUrl : 'https://tmpanel.shop/api.ph
 // a key pasted into the URL variable by mistake is still used as the key, never as an address
 const envKey = () => String(process.env.TMPANEL_API_KEY || (envUrl.startsWith('ezs_') ? envUrl : '')).trim();
 const cfgRef = () => db().collection('config').doc('tmProvider');
-export const DEFAULTS = { rate: 150, userPct: 30, resellerPct: 15, proPct: 10 };
+export const DEFAULTS = { rate: 150, userPct: 30, resellerPct: 15, proPct: 10, proAdminPct: 0 };   // proAdminPct = % added on my cost for PRO ADMIN (0 = at cost)
 export async function getTmConfig() { return { ...DEFAULTS, ...((await cfgRef().get()).data() || {}) }; }
 export async function saveTmConfig(patch) {
   const out = {};
