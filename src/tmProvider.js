@@ -1,7 +1,10 @@
 // Second supplier: TM PANEL reseller API (https://tmpanel.shop/api.php). Separate from the old API.
 import { db } from './firebase.js';
 
-const URL_ = process.env.TMPANEL_API_URL || 'https://tmpanel.shop/api.php';
+const envUrl = String(process.env.TMPANEL_API_URL || '').trim();
+const URL_ = /^https:\/\//i.test(envUrl) ? envUrl : 'https://tmpanel.shop/api.php';
+// a key pasted into the URL variable by mistake is still used as the key, never as an address
+const envKey = () => String(process.env.TMPANEL_API_KEY || (envUrl.startsWith('ezs_') ? envUrl : '')).trim();
 const cfgRef = () => db().collection('config').doc('tmProvider');
 export const DEFAULTS = { rate: 150, userPct: 30, resellerPct: 15, proPct: 10 };
 export async function getTmConfig() { return { ...DEFAULTS, ...((await cfgRef().get()).data() || {}) }; }
@@ -14,7 +17,7 @@ export async function saveTmConfig(patch) {
 }
 
 async function call(query, body) {
-  const key = (await getTmConfig()).apiKey || process.env.TMPANEL_API_KEY;
+  const key = (await getTmConfig()).apiKey || envKey();
   if (!key) throw new Error('TM API key is not set.');
   const res = await fetch(`${URL_}${query}`, {
     method: body ? 'POST' : 'GET', signal: AbortSignal.timeout(40_000),
