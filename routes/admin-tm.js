@@ -17,6 +17,9 @@ router.get('/plans', asyncHandler(async (req, res) => {
   try { res.json({ success: true, ...(await fetchTmPlans()) }); } catch (e) { bad(res, e.message); }
 }));
 
+// TM writes categories in fancy unicode letters, so normalise before matching
+const tagOf = (category) => { const c = String(category || '').normalize('NFKC'); return /ios|iphone/i.test(c) ? 'IOS' : /\bpc\b|windows|emulator/i.test(c) ? 'PC' : /non[\s-]*root/i.test(c) ? 'NONROOT' : /root/i.test(c) ? 'ROOT' : 'NONROOT'; };
+
 // one product (image + name) with the chosen plans; adding again updates the prices
 router.post('/add', asyncHandler(async (req, res) => {
   const image = String(req.body?.image || '').trim();
@@ -35,7 +38,7 @@ router.post('/add', asyncHandler(async (req, res) => {
     batch.set(db().collection('customProducts').doc(`tm_${p.planId}`), {
       provider: 'tm', tmPlanId: p.planId, pid: `77${p.productId}`, row, name: `${row} ${p.duration}`, duration: p.duration,
       price: money(cost * (1 + c.userPct / 100)), priceReseller: money(cost * (1 + c.resellerPct / 100)), priceProReseller: money(cost * (1 + c.proPct / 100)),
-      proBaseNrp: cost, image, tags: ['nonroot'], downloadLink: String(req.body?.downloadLink || '').trim().slice(0, 500), createdAt: Date.now(),
+      proBaseNrp: cost, image, tags: [tagOf(p.category)], downloadLink: String(req.body?.downloadLink || '').trim().slice(0, 500), createdAt: Date.now(),
     }, { merge: true });
   }
   await batch.commit();
