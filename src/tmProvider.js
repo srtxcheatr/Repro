@@ -25,35 +25,19 @@ async function call(query, body) {
   });
   const text = await res.text();
   let json; try { json = JSON.parse(text); } catch { throw new Error(`TM API did not return JSON (HTTP ${res.status}).`); }
-  if (!res.ok || json.success === false || json.status === 'error' || json.status === false) throw new Error(String(json.message || json.error || json.msg || `TM API error ${res.status}`).slice(0, 160));
+  if (!res.ok || json.ok === false || json.success === false || json.status === 'error' || json.status === false) throw new Error(String(json.message || json.error || json.msg || `TM API error ${res.status}`).slice(0, 160));
   return json;
 }
 
-const pick = (o, names) => names.map((n) => o?.[n]).find((v) => v !== undefined && v !== null && v !== '');
-// Reads plans whether they are nested under products or returned as one flat list.
+// TM's reply: { ok, data: { plans: [ { product_id, product_name, image, plan_id, duration_name, price_reseller, reseller_usd, stock_available, api_enabled } ] } }
 export function parsePlans(json) {
-  const out = []; const seen = new Set();
-  const walk = (node, parent) => {
-    if (Array.isArray(node)) return node.forEach((x) => walk(x, parent));
-    if (!node || typeof node !== 'object') return;
-    const price = Number(String(pick(node, ['reseller_price', 'reseller_rate', 'price', 'rate', 'amount']) ?? '').replace(/[^0-9.]/g, ''));
-    const planId = pick(node, ['plan_id', 'duration_id', 'id']);
-    const kids = Object.values(node).filter((v) => v && typeof v === 'object');
-    const nested = kids.some((v) => Array.isArray(v) && v.length && typeof v[0] === 'object');
-    if (!nested && planId !== undefined && price > 0 && !seen.has(String(planId))) {
-      seen.add(String(planId));
-      out.push({
-        planId: String(planId), price, stock: pick(node, ['stock', 'available_stock', 'available']) ?? null,
-        product: String(pick(node, ['product_name', 'product']) || pick(parent, ['product_name', 'name', 'title']) || 'TM product'),
-        productId: String(pick(node, ['product_id', 'pid']) || pick(parent, ['product_id', 'pid', 'id']) || planId),
-        duration: String(pick(node, ['duration', 'plan_name', 'name', 'label', 'title', 'days']) || `Plan ${planId}`),
-      });
-    }
-    const next = pick(node, ['product_name', 'name', 'title']) ? node : parent;
-    kids.forEach((v) => walk(v, next));
-  };
-  walk(json, null);
-  return out;
+  const list = Array.isArray(json?.data?.plans) ? json.data.plans : Array.isArray(json?.plans) ? json.plans : [];
+  return list.map((p) => ({
+    planId: String(p.plan_id ?? p.duration_id ?? ''), price: Number(p.reseller_usd ?? p.price_reseller),
+    stock: p.stock_available ?? null, product: String(p.product_name || 'TM product').trim(), productId: String(p.product_id ?? p.plan_id),
+    duration: String(p.duration_name || `Plan ${p.plan_id}`).trim(), category: String(p.category_name || ''),
+    image: /^https:\/\//.test(p.image || '') ? p.image : '', enabled: Number(p.api_enabled ?? 1) === 1,
+  })).filter((p) => p.planId && p.price > 0 && p.enabled);
 }
 export async function fetchTmPlans() {
   const json = await call('?action=plans');
