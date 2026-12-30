@@ -31,6 +31,7 @@ const keyResetMod = await optional('./routes/key-reset.js', 'Key reset');
 const storeBotMod = await optional('./routes/store-bot.js', 'Telegram store bot routes');
 const storeBotLib = await optional('./src/storeBot.js', 'Telegram store bot');
 const downloadMod = await optional('./routes/downloads.js', 'Download pages (public)');
+const adminTmMod = await optional('./routes/admin-tm.js', 'TM API provider');
 const adminStoreBotMod = await optional('./routes/admin-store-bot.js', 'Telegram store bot (admin)');
 const adminDownloadMod = await optional('./routes/admin-downloads.js', 'Download pages (admin)');
 import { registerPublicWebhook } from './src/publicBot.js';
@@ -188,6 +189,7 @@ app.use('/api/sub-reseller', subResellerRoutes);
 app.use('/api/referral', referralRoutes);
 if (keyResetMod) app.use('/api/key-reset', keyResetMod.default);
 if (storeBotMod) { app.use('/api/store-bot', storeBotMod.default); app.use('/api/telegram', storeBotMod.webhookRouter); }
+if (adminTmMod) app.use('/api/admin/tm', adminTmMod.default);   // before /api/admin
 if (adminStoreBotMod) app.use('/api/admin/store-bot', adminStoreBotMod.default);   // before /api/admin
 if (adminDownloadMod) app.use('/api/admin/download-pages', adminDownloadMod.default);   // before /api/admin
 if (downloadMod) app.use('/api/downloads', downloadMod.default);
