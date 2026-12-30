@@ -9,7 +9,7 @@ const router = express.Router();
 router.use(adminCors);
 router.use(requireAdmin);
 const bad = (res, error) => res.status(400).json({ success: false, error });
-const view = async () => { const { apiKey, ...c } = await getTmConfig(); return { ...c, hasKey: !!(apiKey || process.env.TMPANEL_API_KEY) }; };
+const view = async () => { const { apiKey, ...c } = await getTmConfig(); return { ...c, hasKey: !!(apiKey || process.env.TMPANEL_API_KEY || process.env.TMPANEL_API_URL) }; };
 
 router.get('/config', asyncHandler(async (req, res) => res.json({ success: true, config: await view() })));
 router.post('/config', asyncHandler(async (req, res) => { await saveTmConfig(req.body); res.json({ success: true, config: await view() }); }));
