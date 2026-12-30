@@ -12,7 +12,21 @@ const bad = (res, error) => res.status(400).json({ success: false, error });
 const view = async () => { const { apiKey, ...c } = await getTmConfig(); return { ...c, hasKey: !!(apiKey || process.env.TMPANEL_API_KEY || process.env.TMPANEL_API_URL) }; };
 
 router.get('/config', asyncHandler(async (req, res) => res.json({ success: true, config: await view() })));
-router.post('/config', asyncHandler(async (req, res) => { await saveTmConfig(req.body); res.json({ success: true, config: await view() }); }));
+const moneyR = (n) => Math.round(n * 100) / 100;
+router.post('/config', asyncHandler(async (req, res) => {
+  await saveTmConfig(req.body);
+  // PRO ADMIN price = my cost + proAdminPct %. Re-price the TM products already in the store so the new % applies to them too.
+  const c = await getTmConfig();
+  const snap = await db().collection('customProducts').where('provider', '==', 'tm').get();
+  const docs = snap.docs.filter((d) => Number(d.data().proBaseNrp) > 0);
+  for (let i = 0; i < docs.length; i += 400) {
+    const batch = db().batch();
+    docs.slice(i, i + 400).forEach((d) => batch.set(d.ref, { priceProAdmin: moneyR(Number(d.data().proBaseNrp) * (1 + c.proAdminPct / 100)) }, { merge: true }));
+    await batch.commit();
+  }
+  if (docs.length) invalidateCustomProductCache();
+  res.json({ success: true, config: await view() });
+}));
 router.get('/plans', asyncHandler(async (req, res) => {
   try { res.json({ success: true, ...(await fetchTmPlans()) }); } catch (e) { bad(res, e.message); }
 }));
@@ -37,7 +51,7 @@ router.post('/add', asyncHandler(async (req, res) => {
     const cost = money(p.price * c.rate);
     batch.set(db().collection('customProducts').doc(`tm_${p.planId}`), {
       provider: 'tm', tmPlanId: p.planId, pid: `77${p.productId}`, row, name: `${row} ${p.duration}`, duration: p.duration,
-      price: money(cost * (1 + c.userPct / 100)), priceReseller: money(cost * (1 + c.resellerPct / 100)), priceProReseller: money(cost * (1 + c.proPct / 100)),
+      price: money(cost * (1 + c.userPct / 100)), priceReseller: money(cost * (1 + c.resellerPct / 100)), priceProReseller: money(cost * (1 + c.proPct / 100)), priceProAdmin: money(cost * (1 + c.proAdminPct / 100)),
       proBaseNrp: cost, image, tags: [tagOf(p.category)], downloadLink: String(req.body?.downloadLink || '').trim().slice(0, 500), createdAt: Date.now(),
     }, { merge: true });
   }
