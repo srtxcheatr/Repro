@@ -1,8 +1,10 @@
+import { buyTmKey } from './tmProvider.js';
 import { syncFromProvider, markOutOfStock, markProductUnavailable } from './autoPrice.js';
 import { providerDownNow } from './srt_storage_product.js';
 import { providerUrl, providerFetch } from './providerUrl.js';
 // src by SRT X CHEATS. Copy right SRT X CHEATS
 export async function fetchRealKey(sku, product, androidId = null) {
+  if (product?.provider === 'tm') return buyTmKey(product.tmPlanId);   // second supplier
   const API_KEY = process.env.RESELLER_API_KEY;
   const MASTER_KEY = process.env.RESELLER_MASTER_KEY;
   const API_URL = providerUrl();
