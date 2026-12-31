@@ -253,7 +253,7 @@ let providerDown = { until: 0, message: '' };
 export function setProviderDown(until, message = '') { providerDown = { until: Number(until) || 0, message }; invalidateCustomProductCache(); }
 export const providerDownNow = () => (Date.now() < providerDown.until ? providerDown : null);
 
-function withStock(p) {
+export function withStock(p) {
   const down = p && p.pid && !p.stockMode ? providerDownNow() : null;
   if (down) p = { ...p, maintenance: true, maintenanceMessage: down.message || 'API in maintenance at this time, thanks 🙏' };
   // a duration the provider no longer lists: shown as out of stock

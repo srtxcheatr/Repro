@@ -10,8 +10,14 @@ export async function getIps(uid) {
   cache.set(uid, { at: Date.now(), ips });
   return ips;
 }
+// IPs that already had successful calls before approval existed stay approved, so live customers are not cut off.
+export function ipState(v) {
+  if (v?.blocked) return 'blocked';
+  if (v?.approved === true || (v?.approved === undefined && v?.ok > 0)) return 'approved';
+  return 'pending';
+}
 export async function setIpBlocked(uid, ip, blocked) {
-  await ref(uid).set({ ips: { [ip]: { blocked } } }, { merge: true });
+  await ref(uid).set({ ips: { [ip]: { blocked, approved: !blocked } } }, { merge: true });
   cache.delete(uid);
 }
 export function countCall(uid, ip, ok) {

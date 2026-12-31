@@ -2,7 +2,15 @@
 import { db } from './firebase.js';
 import { getMaintenanceOverrides, getCustomProductsCached } from './srt_storage_product.js';
 import { matchProduct, apiLabel } from './apiMatch.js';
-import { tierPrice } from './srt_storage_product.js';
+import { tierPrice, withStock } from './srt_storage_product.js';
+
+// Same maintenance / stock rules as the website catalog: provider flags first, then the owner's override.
+function liveStatus(d, o) {
+  const p = withStock(d);
+  const maintenance = o ? !!o.maintenance : !!p.maintenance;
+  const outOfStock = o ? !!o.outOfStock || soldOut(d) : !!p.outOfStock;
+  return toStatus(maintenance, outOfStock);
+}
 
 // src by SRT X CHEATS. Copy right SRT X CHEATS
 // Price for the caller's role: user -> price, reseller -> priceReseller, pro_reseller -> priceProReseller.
@@ -25,7 +33,7 @@ export async function listApiProducts(role = 'reseller') {
   // src by SRT X CHEATS. Copy right SRT X CHEATS
   return Object.entries(custom)
     .map(([sku, d]) => {
-      const o = overrides[sku] || {};
+      const o = overrides[sku];
       return {
         sku,
         // src by SRT X CHEATS. Copy right SRT X CHEATS
@@ -36,7 +44,7 @@ export async function listApiProducts(role = 'reseller') {
         price: resellerPrice(d, role),
         // src by SRT X CHEATS. Copy right SRT X CHEATS
         requiresAndroidId: !!d.requiresAndroidId,
-        status: toStatus(!!o.maintenance, !!o.outOfStock || soldOut(d)),
+        status: liveStatus(d, o),
         stock: stockOf(d),
       };
     })
@@ -77,7 +85,7 @@ export async function listPiProducts(role = 'user') {
   for (const [sku, d] of Object.entries(custom)) {
     const base = Number(tierPrice(d, role));
     if (!Number.isFinite(base) || base <= 0) continue;
-    const o = overrides[sku] || {};
+    const o = overrides[sku];
     const name = d.row || d.name || '';
     const pid = String(d.pid ?? '');
     const k = `${name}\u0000${pid}`;
@@ -85,7 +93,7 @@ export async function listPiProducts(role = 'user') {
     groups.get(k).durations.push({
       duration: apiLabel(d),
       price: round2(base * (1 + PI_MARKUP / 100)),
-      status: toStatus(!!o.maintenance, !!o.outOfStock || soldOut(d)),
+      status: liveStatus(d, o),
       stock: stockOf(d),
     });
   }
