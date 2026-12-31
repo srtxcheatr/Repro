@@ -23,6 +23,9 @@ const toStatus = (maintenance, outOfStock) => (maintenance ? 'maintenance' : out
 const stockOf = (d) => (d.stockMode === true ? Math.max(0, Math.floor(Number(d.stock) || 0)) : null);
 const soldOut = (d) => d.stockMode === true && stockOf(d) === 0;
 
+// Only real web links are shared (empty when the product has no hosted image).
+const imageLink = (v) => (/^https?:\/\//i.test(String(v || '').trim()) ? String(v).trim() : '');
+
 export async function listApiProducts(role = 'reseller') {
   // src by SRT X CHEATS. Copy right SRT X CHEATS
   const [custom, overrides] = await Promise.all([
@@ -46,6 +49,7 @@ export async function listApiProducts(role = 'reseller') {
         requiresAndroidId: !!d.requiresAndroidId,
         status: liveStatus(d, o),
         stock: stockOf(d),
+        image: imageLink(o?.image ?? d.image),
       };
     })
     .sort((a, b) => a.row.localeCompare(b.row) || a.price - b.price);
