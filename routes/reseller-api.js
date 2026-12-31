@@ -1,4 +1,4 @@
-import { getIps, countCall } from '../src/apiIp.js';
+import { getIps, countCall, ipState } from '../src/apiIp.js';
 import { callReset, getProviders, dailyCap, reserve, refund, usedToday, maskKey } from '../src/keyReset.js';
 import { logSale } from '../src/autoPrice.js';
 import { findCustomProductFresh } from '../src/srt_storage_product.js';
@@ -363,11 +363,16 @@ router.post('/', asyncHandler(async (req, res) => {
   touchLastUsed(auth.clientRef, auth.uid);
   const ip = String(req.ip || '').replace(/^::ffff:/, '');
   const ips = await getIps(auth.uid);
-  if (ips[ip]?.blocked) { countCall(auth.uid, ip, false); return res.status(403).json({ status: 'error', success: false, msg: 'error 403 ip access blocked.' }); }
-  if (ips[ip] || Object.keys(ips).length < 100) {
-    const json = res.json.bind(res);
-    res.json = (b) => { countCall(auth.uid, ip, res.statusCode < 400 && b?.status !== 'error' && b?.success !== false); return json(b); };
+  // New IP = pending until the account owner approves it. Approved IPs keep working until blocked.
+  const state = ipState(ips[ip]);
+  const track = !!ips[ip] || Object.keys(ips).length < 100;
+  if (state !== 'approved') {
+    if (track) countCall(auth.uid, ip, false);
+    const msg = state === 'blocked' ? 'error 403 ip access blocked.' : `IP ${ip} is waiting for approval. Approve it in your API dashboard, then retry.`;
+    return res.status(403).json({ status: 'error', success: false, code: state === 'blocked' ? 'IP_BLOCKED' : 'IP_NOT_APPROVED', ip, msg, error: msg });
   }
+  const json = res.json.bind(res);
+  res.json = (b) => { countCall(auth.uid, ip, res.statusCode < 400 && b?.status !== 'error' && b?.success !== false); return json(b); };
 
   const action = String(body.action ?? '').trim().toLowerCase();
 // src by SRT X CHEATS. Copy right SRT X CHEATS
@@ -380,8 +385,9 @@ router.post('/', asyncHandler(async (req, res) => {
   const grouped = async (r) => {
     const map = new Map();
     for (const p of await listApiProducts(r)) {
-      if (!map.has(p.pid)) map.set(p.pid, { product_id: p.pid, pid: p.pid, name: p.row, maintenance: p.status !== 'active' && p.status !== 'safe', durations: [] });
-      map.get(p.pid).durations.push({ duration: p.label, price: p.price, currency: 'NRP', stock: p.stock });
+      if (!map.has(p.pid)) map.set(p.pid, { product_id: p.pid, pid: p.pid, name: p.row, maintenance: true, durations: [] });
+      if (p.status !== 'maintenance') map.get(p.pid).maintenance = false;   // only when every duration is down
+      map.get(p.pid).durations.push({ duration: p.label, price: p.price, currency: 'NRP', stock: p.stock, status: p.status });
     }
     return map;
   };
