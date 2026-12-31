@@ -385,7 +385,12 @@ router.post('/', asyncHandler(async (req, res) => {
   const grouped = async (r) => {
     const map = new Map();
     for (const p of await listApiProducts(r)) {
-      if (!map.has(p.pid)) map.set(p.pid, { product_id: p.pid, pid: p.pid, name: p.row, maintenance: true, durations: [] });
+      if (!map.has(p.pid)) map.set(p.pid, { product_id: p.pid, pid: p.pid, name: p.row, image: '', status: 'maintenance', maintenance: true, durations: [] });
+      const g = map.get(p.pid);
+      if (!g.image) g.image = p.image;
+      // product status: active if any duration can be bought, else out_of_stock, else maintenance
+      if (p.status === 'available') g.status = 'active';
+      else if (p.status === 'out_of_stock' && g.status !== 'active') g.status = 'out_of_stock';
       if (p.status !== 'maintenance') map.get(p.pid).maintenance = false;   // only when every duration is down
       map.get(p.pid).durations.push({ duration: p.label, price: p.price, currency: 'NRP', stock: p.stock, status: p.status });
     }
@@ -395,11 +400,11 @@ router.post('/', asyncHandler(async (req, res) => {
   if (panel && ['products', 'catalog', 'catalogue'].includes(action)) {
     return ok({ balance: round2(Number(auth.user.balance || 0)), currency: 'NRP', account_type: role, products: [...(await grouped(role)).values()] });
   }
-  if (action === 'price_list') {   // only price levels up to your own are returned
+  if (action === 'price_list') {   // auto scan: all three price levels, image link and status
     const mine = await grouped(role);
     const list = async (r) => new Map((await listApiProducts(r)).map((p) => [`${p.pid}|${p.label}`, p.price]));
-    const [user, reseller] = await Promise.all([list('user'), list('reseller')]);
-    for (const p of mine.values()) p.durations = p.durations.map((d) => ({ duration: d.duration, price_user: user.get(`${p.pid}|${d.duration}`), price_reseller: reseller.get(`${p.pid}|${d.duration}`), ...(role === 'reseller' ? {} : { price_pro: d.price }), currency: 'NRP' }));
+    const [user, reseller, pro] = await Promise.all([list('user'), list('reseller'), list('pro_reseller')]);
+    for (const p of mine.values()) p.durations = p.durations.map((d) => ({ duration: d.duration, price_user: user.get(`${p.pid}|${d.duration}`), price_reseller: reseller.get(`${p.pid}|${d.duration}`), price_pro: pro.get(`${p.pid}|${d.duration}`), status: d.status === 'available' ? 'active' : d.status, currency: 'NRP' }));
     return ok({ currency: 'NRP', products: [...mine.values()] });
   }
   if (['reset_key', 'check_key', 'reset_providers', 'reset_status'].includes(action)) {
