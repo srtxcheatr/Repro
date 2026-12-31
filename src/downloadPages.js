@@ -6,7 +6,7 @@ import crypto from 'node:crypto';
 import { db } from './firebase.js';
 
 const COL = 'productDownloads';
-export const MAX_VERSIONS = 5;
+export const MAX_VERSIONS = 15;
 
 const norm = (row) => String(row || '').trim().toLowerCase().replace(/\s+/g, ' ');
 export const dlKey = (row) => crypto.createHash('sha1').update(norm(row)).digest('hex').slice(0, 20);
@@ -75,6 +75,21 @@ export async function listPages() {
   return snap.docs.map((d) => ({ row: d.data().row, count: (d.data().versions || []).length }));
 }
 
+// Real shape of a Vimeo video (so a vertical Short and a wide video each get the right frame). Vimeo's public oEmbed answer, cached 24 h.
+const sizeCache = new Map();
+async function vimeoSize(v) {
+  const k = `${v.id}/${v.h || ''}`, hit = sizeCache.get(k);
+  if (hit && Date.now() - hit.at < 24 * 3600_000) return hit.size;
+  let size = null;
+  try {
+    const target = `https://vimeo.com/${v.id}${v.h ? '/' + v.h : ''}`;
+    const r = await fetch(`https://vimeo.com/api/oembed.json?url=${encodeURIComponent(target)}`, { signal: AbortSignal.timeout(5000) });
+    if (r.ok) { const j = await r.json(); const w = Number(j.width), h = Number(j.height); if (w > 0 && h > 0) size = { width: w, height: h }; }
+  } catch (_) { /* the page measures the video itself when this fails */ }
+  sizeCache.set(k, { size, at: size ? Date.now() : Date.now() - 23 * 3600_000 });   // a failed lookup is retried after about an hour
+  return size;
+}
+
 // what the public download page shows
 export async function getPublicPage(row) {
   row = String(row || '').trim();
@@ -86,6 +101,9 @@ export async function getPublicPage(row) {
     row,
     image: (docs.find((d) => d.image) || {}).image || '',
     telegramLink: (docs.find((d) => d.downloadLink) || {}).downloadLink || '',     // provider link (or the one set for the product)
-    versions: ((page && page.versions) || []).map((v) => ({ title: v.title || '', description: v.description || '', url: v.url || '', video: v.video && v.video.id ? { id: v.video.id, h: v.video.h || '' } : null })),
+    versions: await Promise.all(((page && page.versions) || []).map(async (v) => ({
+      title: v.title || '', description: v.description || '', url: v.url || '',
+      video: v.video && v.video.id ? { id: v.video.id, h: v.video.h || '', ...(await vimeoSize(v.video) || {}) } : null,
+    }))),
   };
 }
