@@ -270,7 +270,7 @@ async function processBuy(auth, body) {
     }
 
     // src by SRT X CHEATS. Copy right SRT X CHEATS
-    if (delivered) await logSale({ sku: product.sku, product, role: priceRole, quantity: delivered, total: charged, costNpr: fresh?.costNpr, keys });
+    if (delivered) await logSale({ uid, via: 'api', sku: product.sku, product, role: priceRole, quantity: delivered, total: charged, costNpr: fresh?.costNpr, keys });
     notifyOrder({ auth, order, finished, total, balanceBefore });
     return orderResponse({ ...order, ...finished });
   } finally {

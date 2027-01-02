@@ -381,7 +381,7 @@ async function runCheckoutJob(jobId, uid, email, sku, buyerName, buyerWa, androi
     try { if (product.stockMode) adjustCustomStock(sku, -1); invalidateUserDoc(uid); if (result.profit && parentUid) invalidateUserDoc(parentUid, { history: false, balance: true }); if (result.fee && refUid) invalidateUserDoc(refUid, { history: false, balance: true }); leaderboardCache.invalidate(); } catch (e) { console.error('[purchase] cache invalidate failed', e?.message || e); }
 
     // owner revenue: for a sub reseller only the pro price counts (the margin belongs to the pro)
-    await logSale({ sku, product, role: role === 'sub_reseller' ? 'pro_reseller' : role, total: realPrice - (result.profit || 0) - (result.fee || 0), costNpr: fresh?.costNpr, keys: [result.key] });
+    await logSale({ uid, email, sku, product, role: role === 'sub_reseller' ? 'pro_reseller' : role, total: realPrice - (result.profit || 0) - (result.fee || 0), costNpr: fresh?.costNpr, keys: [result.key] });
 
     setJob(jobId, { percent: 100, label: 'Delivered!', done: true, success: true, key: result.key, newBalance: result.newBalance, entry: result.entry });
 // src by SRT X CHEATS. Copy right SRT X CHEATS
