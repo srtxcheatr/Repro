@@ -1,3 +1,4 @@
+import liveRoutes from './routes/live.js';
 // src by SRT X CHEATS. Copy right SRT X CHEATS
 import './src/loadEnv.js';
 import express from 'express';
@@ -181,6 +182,7 @@ app.post('/api/push/latest', userCors, express.json({ limit: '4kb' }), asyncHand
   res.json({ success: true, notification: n });
 }));
 
+app.use('/api/live', liveRoutes);
 app.use('/api/auth', authRoutes);
 app.use('/api/user', userRoutes);
 app.use('/api/pro-login', proLoginRoutes);
